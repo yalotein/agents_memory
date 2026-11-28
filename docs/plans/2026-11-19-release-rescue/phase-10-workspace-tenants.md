@@ -96,36 +96,61 @@ git tag --list v0.3.0-rc1                                 # v0.3.0-rc1
 - [x] **Step 1: Write the failing test**
 ```python
 # tests/test_vendored_ragflow.py (append)
-def _src(rel): return (ROOT / "ragflow" / rel).read_text()
+def _src(rel):
+    return (ROOT / "ragflow" / rel).read_text()
+
+
 def test_agent_retrieval_checks_canvas_tenant():
     s = _src("agent/tools/retrieval.py")
     assert "KnowledgebaseService.accessible(kb.id, self._canvas._tenant_id)" in s
-    assert "m.tenant_id == self._canvas._tenant_id" in s          # _retrieve_memory filter
+    assert "m.tenant_id == self._canvas._tenant_id" in s  # _retrieve_memory filter
+
+
 def test_message_saves_only_own_memories():
     assert "m.tenant_id == self._canvas._tenant_id" in _src("agent/component/message.py")
+
+
 def test_thumbnails_and_images_check_access():
     s = _src("api/apps/restful_apis/document_api.py")
     assert "DocumentService.accessible(doc_id, current_user.id)" in s
     assert "KnowledgebaseService.accessible(bkt, current_user.id)" in s
+
+
 def test_mindmap_and_recommendation_check_access():
     s = _src("api/apps/restful_apis/chat_api.py")
     assert s.count("SearchService.query(tenant_id=current_user.id, id=search_id)") == 2
     assert "KnowledgebaseService.accessible(kb_id=kb_id, user_id=current_user.id)" in s
     assert 'gen_mindmap(req["question"], kb_ids, current_user.id, search_config)' in s
+
+
 def test_admin_bind_host_from_env():
     s = _src("admin/server/admin_server.py")
     assert 'os.environ.get("ADMIN_SVR_HOST", "127.0.0.1")' in s and 'hostname="0.0.0.0"' not in s
     assert _src("docker/docker-compose.yml").count("ADMIN_SVR_HOST=0.0.0.0") == 2
+
+
 # tests/extensions/test_ragflow_cross_tenant_live.py
 # Module fixture two_tenants: registers am-xt-a-<nonce>/am-xt-b-<nonce>@agents-memory.invalid with the
 # P8-2 helpers; A creates a dataset (doc with a thumbnail), a search and a Files folder; teardown deactivates
 # and deletes both users through /api/v1/admin with RAGFLOW_PROVISIONER_EMAIL/PASSWORD (skip if unset).
-def test_agent_retrieval_foreign_kb(two_tenants): ...      # B's canvas Retrieval dataset_ids=[A_kb] -> "No dataset is selected."
-def test_images_foreign_dataset(two_tenants): ...          # B: GET /documents/images/<A_kb>-<thumb> -> message "Image not found."
-def test_images_files_bucket(two_tenants): ...             # B: GET /documents/images/<A_folder>-<loc> -> "Image not found."
-def test_thumbnails_foreign_doc(two_tenants): ...          # B: GET /thumbnails?doc_ids=<A_doc> -> data == {}
-def test_mindmap_foreign_kb_and_search(two_tenants): ...   # B: POST /chat/mindmap {kb_ids:[A_kb]} and {search_id:A_search,kb_ids:[]} -> code != 0
-def test_recommendation_foreign_search(two_tenants): ...   # B: POST /chat/recommendation {question, search_id:A_search} -> code != 0
+def test_agent_retrieval_foreign_kb(
+    two_tenants,
+): ...  # B's canvas Retrieval dataset_ids=[A_kb] -> "No dataset is selected."
+def test_images_foreign_dataset(
+    two_tenants,
+): ...  # B: GET /documents/images/<A_kb>-<thumb> -> message "Image not found."
+def test_images_files_bucket(
+    two_tenants,
+): ...  # B: GET /documents/images/<A_folder>-<loc> -> "Image not found."
+def test_thumbnails_foreign_doc(
+    two_tenants,
+): ...  # B: GET /thumbnails?doc_ids=<A_doc> -> data == {}
+def test_mindmap_foreign_kb_and_search(
+    two_tenants,
+): ...  # B: POST /chat/mindmap {kb_ids:[A_kb]} and {search_id:A_search,kb_ids:[]} -> code != 0
+def test_recommendation_foreign_search(
+    two_tenants,
+): ...  # B: POST /chat/recommendation {question, search_id:A_search} -> code != 0
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_vendored_ragflow.py -k "canvas_tenant or own_memories or check_access or bind_host"`. Expected: 5 `AssertionError`s (the strings are absent; `admin_server.py:84` still has `hostname="0.0.0.0"`).
 - [x] **Step 3: Implement.** One minimal hunk per file, each with its notice line and ledger row:
@@ -162,39 +187,70 @@ def test_recommendation_foreign_search(two_tenants): ...   # B: POST /chat/recom
 ```python
 # extensions/memory/test_token_vault.py
 K1, K0 = os.urandom(32), os.urandom(32)
+
+
 def test_round_trip_binds_scope():
-    v = TokenVault({"k1": K1}, "k1"); s = v.seal("team_a", "ragflow-tok")
+    v = TokenVault({"k1": K1}, "k1")
+    s = v.seal("team_a", "ragflow-tok")
     assert s.startswith("k1:") and "ragflow-tok" not in s and v.open("team_a", s) == "ragflow-tok"
-    with pytest.raises(ValueError): v.open("team_b", s)
+    with pytest.raises(ValueError):
+        v.open("team_b", s)
+
+
 def test_tamper_and_unknown_kid_raise():
-    v = TokenVault({"k1": K1}, "k1"); kid, body = v.seal("u_a", "t").split(":", 1)
+    v = TokenVault({"k1": K1}, "k1")
+    kid, body = v.seal("u_a", "t").split(":", 1)
     for bad in (f"k1:{body[:-4]}AAAA", f"k9:{body}"):
-        with pytest.raises(ValueError): v.open("u_a", bad)
+        with pytest.raises(ValueError):
+            v.open("u_a", bad)
+
+
 def test_old_key_opens_and_needs_rekey():
-    old = TokenVault({"k0": K0}, "k0").seal("u_a", "t"); v = TokenVault({"k1": K1, "k0": K0}, "k1")
-    assert v.open("u_a", old) == "t" and v.needs_rekey(old) and not v.needs_rekey(v.seal("u_a", "t"))
+    old = TokenVault({"k0": K0}, "k0").seal("u_a", "t")
+    v = TokenVault({"k1": K1, "k0": K0}, "k1")
+    assert (
+        v.open("u_a", old) == "t" and v.needs_rekey(old) and not v.needs_rekey(v.seal("u_a", "t"))
+    )
+
+
 def test_from_env(monkeypatch):
-    monkeypatch.delenv("AM_RAGFLOW_TOKEN_KEYS", raising=False); assert TokenVault.from_env() is None
-    with pytest.raises(ValueError): parse_key_ring("k1:" + base64.b64encode(os.urandom(16)).decode())
-    keys, active = parse_key_ring(f"k1:{b64(K1)},k0:{b64(K0)}"); assert active == "k1" and set(keys) == {"k1", "k0"}
+    monkeypatch.delenv("AM_RAGFLOW_TOKEN_KEYS", raising=False)
+    assert TokenVault.from_env() is None
+    with pytest.raises(ValueError):
+        parse_key_ring("k1:" + base64.b64encode(os.urandom(16)).decode())
+    keys, active = parse_key_ring(f"k1:{b64(K1)},k0:{b64(K0)}")
+    assert active == "k1" and set(keys) == {"k1", "k0"}
+
+
 # extensions/memory/test_migration_0016.py
-def test_status_and_email_checks(conn): ...      # status 'live' -> IntegrityError; ragflow_email 'x@y.z' -> IntegrityError
+def test_status_and_email_checks(
+    conn,
+): ...  # status 'live' -> IntegrityError; ragflow_email 'x@y.z' -> IntegrityError
 def test_items_accept_deleted_status(conn): ...  # kind 'document', status 'deleted' inserts
 def test_am_app_cannot_delete_tenants(conn):
     _insert_tenant(conn, "u_del")
     with pytest.raises(sa.exc.ProgrammingError, match="permission denied"):
         conn.execute(sa.text("DELETE FROM agents_memory.ragflow_tenants WHERE scope_id='u_del'"))
-def test_reapply_is_noop(migrate_conn): ...      # exec_driver_sql(0016 text) twice
+
+
+def test_reapply_is_noop(migrate_conn): ...  # exec_driver_sql(0016 text) twice
 def test_down_refuses_with_tokens(migrate_conn):
     _insert_tenant(migrate_conn, "u_tok", status="ready", token_sealed="k1:x")
-    with pytest.raises(sa.exc.DBAPIError, match="0016 rollback refused"): migrate_conn.exec_driver_sql(DOWN)
-def test_down_drops_when_clean(migrate_conn): ... # no tokens: both tables and the schema_migrations row are gone (transaction rolled back after)
+    with pytest.raises(sa.exc.DBAPIError, match="0016 rollback refused"):
+        migrate_conn.exec_driver_sql(DOWN)
+
+
+def test_down_drops_when_clean(
+    migrate_conn,
+): ...  # no tokens: both tables and the schema_migrations row are gone (transaction rolled back after)
 # tests/test_migrate_packaging.py
 def test_0016_contiguous_with_shipped_rollback():
     assert [r.name for r in migrate._discover()][-1] == "0016_ragflow_tenants.sql"
     assert (MIGRATIONS / "rollback" / "0016_ragflow_tenants.down.sql").is_file()
+
+
 # tests/test_compose_env.py
-def test_tenancy_secrets_are_templated_and_generated(): ...   # both names in secrets.env.example and in gen_secrets.sh
+def test_tenancy_secrets_are_templated_and_generated(): ...  # both names in secrets.env.example and in gen_secrets.sh
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_token_vault.py extensions/memory/test_migration_0016.py tests/test_migrate_packaging.py tests/test_compose_env.py -k "vault or round_trip or tamper or rekey or from_env or 0015 or tenants or status or items or reapply or down or tenancy"`. Expected: `ModuleNotFoundError: extensions.memory.token_vault`, `FileNotFoundError` for `0016_ragflow_tenants.sql`, and `AssertionError` in the packaging and compose tests.
 - [x] **Step 3: Implement.** Migration (the DDL is the contract):
@@ -254,24 +310,52 @@ def test_tenancy_secrets_are_templated_and_generated(): ...   # both names in se
 ```python
 # extensions/memory/test_ragflow_admin.py (recording httpx.MockTransport + a test RSA key pair)
 def test_from_env_requires_provisioner(monkeypatch):
-    monkeypatch.setenv("RAGFLOW_ADMIN_URL", "http://admin.test"); monkeypatch.delenv("RAGFLOW_PROVISIONER_EMAIL", raising=False)
-    assert RagflowAdmin.from_env() is None            # never falls back to the bootstrap admin
+    monkeypatch.setenv("RAGFLOW_ADMIN_URL", "http://admin.test")
+    monkeypatch.delenv("RAGFLOW_PROVISIONER_EMAIL", raising=False)
+    assert RagflowAdmin.from_env() is None  # never falls back to the bootstrap admin
+
+
 def test_login_once_encrypted_and_reused(rec):
-    a = rec.admin(); a.ensure_user("am-" + "a" * 32 + "@agents-memory.invalid", "pw")
-    assert rec.count("GET", "/api/v1/auth/public-key") == 1 and rec.count("POST", "/api/v1/admin/login") == 1
-    assert rec.private_decrypt(rec.body("POST", "/api/v1/admin/login")["password"]) == base64.b64encode(b"prov-pw")
+    a = rec.admin()
+    a.ensure_user("am-" + "a" * 32 + "@agents-memory.invalid", "pw")
+    assert (
+        rec.count("GET", "/api/v1/auth/public-key") == 1
+        and rec.count("POST", "/api/v1/admin/login") == 1
+    )
+    assert rec.private_decrypt(
+        rec.body("POST", "/api/v1/admin/login")["password"]
+    ) == base64.b64encode(b"prov-pw")
     assert rec.last("POST", "/api/v1/admin/users").headers["authorization"] == rec.login_jwt
-def test_relogin_once_on_401(rec): ...            # first /users call 401, second 200 -> 2 logins; two 401s -> RagflowAdminError(status=401)
-def test_ensure_user_existing_returns_id(rec): ... # POST /users -> 409 "already exists"; GET /users/<email> -> id "rf-1"
+
+
+def test_relogin_once_on_401(
+    rec,
+): ...  # first /users call 401, second 200 -> 2 logins; two 401s -> RagflowAdminError(status=401)
+def test_ensure_user_existing_returns_id(
+    rec,
+): ...  # POST /users -> 409 "already exists"; GET /users/<email> -> id "rf-1"
 def test_mint_key_returns_token_only(rec, caplog):
     assert rec.admin().mint_key(E) == "ragflow-tok" and "beta-secret" not in caplog.text
+
+
 def test_delete_user_deactivates_first(rec):
     rec.admin().delete_user(E)
-    assert rec.methods_paths()[-2:] == [("PUT", f"/api/v1/admin/users/{E}/activate"), ("DELETE", f"/api/v1/admin/users/{E}")]
-def test_server_error_raises_with_status(rec): ... # 503 -> RagflowAdminError(status=503); ConnectError -> status 0
+    assert rec.methods_paths()[-2:] == [
+        ("PUT", f"/api/v1/admin/users/{E}/activate"),
+        ("DELETE", f"/api/v1/admin/users/{E}"),
+    ]
+
+
+def test_server_error_raises_with_status(
+    rec,
+): ...  # 503 -> RagflowAdminError(status=503); ConnectError -> status 0
 # tests/extensions/test_ragflow_admin_live.py
-def test_provision_mint_and_delete(live_admin): ...   # ensure_user twice -> same id; mint_key works on GET /api/v1/datasets; delete_key -> 401; delete_user -> GET /users/<email> 404
-def test_operator_admin_session_survives(live_admin): ...  # an admin-UI JWT for the bootstrap admin still answers GET /api/v1/admin/users after 3 provisioner logins
+def test_provision_mint_and_delete(
+    live_admin,
+): ...  # ensure_user twice -> same id; mint_key works on GET /api/v1/datasets; delete_key -> 401; delete_user -> GET /users/<email> 404
+def test_operator_admin_session_survives(
+    live_admin,
+): ...  # an admin-UI JWT for the bootstrap admin still answers GET /api/v1/admin/users after 3 provisioner logins
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_ragflow_admin.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.ragflow_admin'`.
 - [x] **Step 3: Implement.** `RagflowAdmin` holds one `httpx.Client(timeout=15)` per instance. `_request(method, path, **kw)` adds the cached JWT, logs in on first use, re-logs in once on 401, and maps a non-2xx status or a body `code != 0` to `RagflowAdminError(status)`; messages carry the status and path only. `from_env` reads `RAGFLOW_ADMIN_URL` (default `http://127.0.0.1:9381`), `RAGFLOW_BASE_URL`, `RAGFLOW_PROVISIONER_EMAIL` and `RAGFLOW_PROVISIONER_PASSWORD`, and returns None when either provisioner value is empty.
@@ -301,20 +385,40 @@ def test_operator_admin_session_survives(live_admin): ...  # an admin-UI JWT for
 ```python
 # extensions/memory/test_ragflow_models.py (FakeHttpClient as the tenant client)
 def test_profile_from_env_and_sha_hides_keys(monkeypatch):
-    _env(monkeypatch, DASHSCOPE_API_KEY="sk-1"); p = model_profile_from_env()
+    _env(monkeypatch, DASHSCOPE_API_KEY="sk-1")
+    p = model_profile_from_env()
     assert p.embedding["model"] == "qwen3.7-text-embedding" and "sk-1" not in profile_sha(p)
-    _env(monkeypatch, DASHSCOPE_API_KEY="sk-2"); assert profile_sha(model_profile_from_env()) != profile_sha(p)
+    _env(monkeypatch, DASHSCOPE_API_KEY="sk-2")
+    assert profile_sha(model_profile_from_env()) != profile_sha(p)
+
+
 def test_apply_sends_recipe_in_order():
-    fake = _ok_fake(); sha = apply_model_profile(fake, PROFILE)
-    assert [(m, p) for m, p, _ in fake.calls] == [("PUT", "/providers"), ("POST", "/providers/Tongyi-Qianwen/instances"),
-        ("PATCH", "/models/default"), ("PUT", "/providers"), ("POST", f"/providers/{CHAT_PROVIDER}/instances"), ("PATCH", "/models/default")]
+    fake = _ok_fake()
+    sha = apply_model_profile(fake, PROFILE)
+    assert [(m, p) for m, p, _ in fake.calls] == [
+        ("PUT", "/providers"),
+        ("POST", "/providers/Tongyi-Qianwen/instances"),
+        ("PATCH", "/models/default"),
+        ("PUT", "/providers"),
+        ("POST", f"/providers/{CHAT_PROVIDER}/instances"),
+        ("PATCH", "/models/default"),
+    ]
     assert sha == profile_sha(PROFILE)
+
+
 def test_not_configured():
-    with pytest.raises(MemoryError) as e: apply_model_profile(FakeHttpClient(), None)
+    with pytest.raises(MemoryError) as e:
+        apply_model_profile(FakeHttpClient(), None)
     assert e.value.code == "MODEL_UNAVAILABLE" and e.value.details["reason"] == "not_configured"
-def test_provider_rejected_and_unavailable(): ...   # code 101 -> provider_rejected; FakeResponse({}, 502) -> ragflow_unavailable
+
+
+def test_provider_rejected_and_unavailable(): ...  # code 101 -> provider_rejected; FakeResponse({}, 502) -> ragflow_unavailable
 def test_catalog_row():
-    assert CATALOG["MODEL_UNAVAILABLE"]["http"] == 503 and CATALOG["MODEL_UNAVAILABLE"]["exit"] == 4 and CATALOG["MODEL_UNAVAILABLE"]["zh"]
+    assert (
+        CATALOG["MODEL_UNAVAILABLE"]["http"] == 503
+        and CATALOG["MODEL_UNAVAILABLE"]["exit"] == 4
+        and CATALOG["MODEL_UNAVAILABLE"]["zh"]
+    )
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_ragflow_models.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.ragflow_models'`.
 - [x] **Step 3: Implement.** `apply_model_profile(client, profile) -> str`: for each configured type, `PUT /providers {provider_name}`, `POST /providers/<provider>/instances {instance_name, api_key, base_url, model_info: [{model_name, model_type: [<type>]}]}` and `PATCH /models/default {model_provider, model_instance, model_name, model_type}`, as recorded in `ragflow/UPSTREAM.md`. An "instance already exists" answer counts as success, so re-applying on drift is idempotent. Add the catalog row; errors log the reason only.
@@ -373,28 +477,67 @@ Status machine (binding):
 def test_email_uses_salt():
     assert tenant_email("team_a", b"s1") != tenant_email("team_a", b"s2")
     assert re.fullmatch(r"am-[0-9a-f]{32}@agents-memory\.invalid", tenant_email("team_a", b"s1"))
+
+
 def test_new_scope_becomes_active_with_sealed_token(tenants, repo):
     row = tenants.request_tenant("u_new")
-    assert row.status == "active" and row.token_sealed.startswith("k1:") and "ragflow-tok" not in row.token_sealed
-    assert tenants.token_for("u_new") == "ragflow-tok" and row.model_profile_sha == profile_sha(PROFILE)
+    assert (
+        row.status == "active"
+        and row.token_sealed.startswith("k1:")
+        and "ragflow-tok" not in row.token_sealed
+    )
+    assert tenants.token_for("u_new") == "ragflow-tok" and row.model_profile_sha == profile_sha(
+        PROFILE
+    )
+
+
 def test_legacy_bound_scope_parks_ready(tenants, repo):
-    repo.bind_dataset("team_l", "ds-legacy"); assert tenants.request_tenant("team_l").status == "ready"
-    assert tenants.token_for("team_l") is None and tenants.token_for("team_l", states=frozenset({"ready"})) == "ragflow-tok"
+    repo.bind_dataset("team_l", "ds-legacy")
+    assert tenants.request_tenant("team_l").status == "ready"
+    assert (
+        tenants.token_for("team_l") is None
+        and tenants.token_for("team_l", states=frozenset({"ready"})) == "ragflow-tok"
+    )
+
+
 def test_admin_down_marks_failed_then_reconcile_activates(tenants_admin_down, repo):
-    row = tenants_admin_down.request_tenant("u_f"); assert (row.status, row.attempts) == ("failed", 1)
-    assert repo.bound_dataset_id("u_f") is None          # never a service-tenant binding
-    tenants_admin_down.admin_up(); tenants_admin_down.reconcile(); assert tenants_admin_down.status_of("u_f").status == "active"
-def test_binding_race(tenants, repo): ...   # thread A holds scope_lock while a legacy backfill for the scope runs -> exactly one of (ready + legacy row) or (active + no legacy row)
-def test_advisory_lock_released_on_error(tenants): ...   # mint_key raises -> pg_locks has no advisory lock for the key afterwards
+    row = tenants_admin_down.request_tenant("u_f")
+    assert (row.status, row.attempts) == ("failed", 1)
+    assert repo.bound_dataset_id("u_f") is None  # never a service-tenant binding
+    tenants_admin_down.admin_up()
+    tenants_admin_down.reconcile()
+    assert tenants_admin_down.status_of("u_f").status == "active"
+
+
+def test_binding_race(
+    tenants, repo
+): ...  # thread A holds scope_lock while a legacy backfill for the scope runs -> exactly one of (ready + legacy row) or (active + no legacy row)
+def test_advisory_lock_released_on_error(
+    tenants,
+): ...  # mint_key raises -> pg_locks has no advisory lock for the key afterwards
 @pytest.mark.parametrize("status", ["pending", "ready", "migrating", "failed", "active"])
 def test_purge_from_any_status(tenants, status):
-    _seed(status, token=True); tenants.on_purge("team_p")
-    assert tenants.status_of("team_p").status == "retiring" and tenants.status_of("team_p").token_sealed is None
+    _seed(status, token=True)
+    tenants.on_purge("team_p")
+    assert (
+        tenants.status_of("team_p").status == "retiring"
+        and tenants.status_of("team_p").token_sealed is None
+    )
     assert ("DELETE", f"/api/v1/admin/users/{EMAIL_P}/keys/ragflow-tok") in admin_calls()
-def test_retire_creates_dataset_then_deletes_user(tenants): ...   # no datasets -> POST /datasets before DELETE /admin/users/<email>; result["index_drop"] names ragflow_<user id>
-def test_status_not_cached(tenants, conn): ...           # active -> UPDATE status='migrating' -> token_for(...) is None on the next call
-def test_purge_archived_team_calls_on_purge(repo): ...   # P3-8 purge with a tenants-carrying index -> row 'retiring'
-def test_cli_status_json(capsys): ...                    # {"pending":0,"ready":0,"migrating":0,"active":1,"retiring":0,"retired":0,"failed":0,"legacy":0,"items_failed":0,"stuck_migrating":0}
+
+
+def test_retire_creates_dataset_then_deletes_user(
+    tenants,
+): ...  # no datasets -> POST /datasets before DELETE /admin/users/<email>; result["index_drop"] names ragflow_<user id>
+def test_status_not_cached(
+    tenants, conn
+): ...  # active -> UPDATE status='migrating' -> token_for(...) is None on the next call
+def test_purge_archived_team_calls_on_purge(
+    repo,
+): ...  # P3-8 purge with a tenants-carrying index -> row 'retiring'
+def test_cli_status_json(
+    capsys,
+): ...  # {"pending":0,"ready":0,"migrating":0,"active":1,"retiring":0,"retired":0,"failed":0,"legacy":0,"items_failed":0,"stuck_migrating":0}
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_ragflow_tenants.py tests/test_compose_env.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.ragflow_tenants'`, and `AssertionError` for the missing `ragflow-tenants` service variables.
 - [x] **Step 3: Implement** the status machine and functions above. `status --json` counts rows by status plus `legacy` (`scope_datasets` rows with `purpose='documents'` whose tenant row is missing or not `active`), `items_failed` and `stuck_migrating` (`migrating` for more than 15 minutes). `last_error` stores the exception type and HTTP status only. `ragflow_tenants.py` stays under 500 lines; the CLI holds only argument parsing and JSON output.
@@ -445,24 +588,51 @@ def test_cli_status_json(capsys): ...                    # {"pending":0,"ready":
 ```python
 # extensions/memory/test_server_corpus_tenants.py (real QA Postgres; service and per-token FakeHttpClients)
 def test_active_scope_uses_workspace_token(srv):
-    srv.seed_tenant("team_a", "active", token="tok-a"); srv.call("upload_document", workspace_id="team_a", **DOC)
+    srv.seed_tenant("team_a", "active", token="tok-a")
+    srv.call("upload_document", workspace_id="team_a", **DOC)
     assert srv.tenant_fake("tok-a").calls and not srv.service_fake.calls
+
+
 def test_memory_purpose_stays_on_service_key(srv):
-    srv.seed_tenant("team_a", "active", token="tok-a"); srv.call("remember", workspace_id="team_a", content="x")
-    assert any(p.startswith("/datasets") for _, p, _ in srv.service_fake.calls) and not srv.tenant_fake("tok-a").calls
+    srv.seed_tenant("team_a", "active", token="tok-a")
+    srv.call("remember", workspace_id="team_a", content="x")
+    assert (
+        any(p.startswith("/datasets") for _, p, _ in srv.service_fake.calls)
+        and not srv.tenant_fake("tok-a").calls
+    )
+
+
 def test_migrating_reads_use_legacy_writes_refused(srv):
-    srv.repo.bind_dataset("team_m", "ds-legacy"); srv.seed_tenant("team_m", "migrating", token="tok-m")
+    srv.repo.bind_dataset("team_m", "ds-legacy")
+    srv.seed_tenant("team_m", "migrating", token="tok-m")
     assert srv.call("list_documents", workspace_id="team_m")["dataset_id"] == "ds-legacy"
-    assert srv.call_error("upload_document", workspace_id="team_m", **DOC)["code"] == "WORKSPACE_PREPARING"
+    assert (
+        srv.call_error("upload_document", workspace_id="team_m", **DOC)["code"]
+        == "WORKSPACE_PREPARING"
+    )
+
+
 def test_unbound_inactive_scope_never_uses_service_key(srv_admin_down):
     out = srv_admin_down.call("search_documents", workspace_id="u_new", query="q")
     assert out["results"] == [] and out["warnings"][0]["code"] == "WORKSPACE_PREPARING"
     assert srv_admin_down.service_fake.calls == []
-def test_status_not_cached(srv, conn): ...                  # active upload ok -> UPDATE status='migrating' -> next upload WORKSPACE_PREPARING
-def test_native_default_dataset_keeps_legacy_name(srv): ...  # first native write posts {"name": "agent-memory::team_n", "chunk_method": ..., "permission": "me"} with tok-n
-def test_list_workspaces_reports_ragflow_status(srv): ...    # active -> ready; legacy -> ready; migrating -> preparing; retired -> unavailable
-def test_retention_purge_uses_workspace_token(srv): ...      # P3-8 purge of an archived active team deletes its documents dataset via tok-t, its memory dataset via the service key
-def test_move_projections_skips_active_scopes(srv): ...      # summary["skipped_active"] == 1; no service call for that scope
+
+
+def test_status_not_cached(
+    srv, conn
+): ...  # active upload ok -> UPDATE status='migrating' -> next upload WORKSPACE_PREPARING
+def test_native_default_dataset_keeps_legacy_name(
+    srv,
+): ...  # first native write posts {"name": "agent-memory::team_n", "chunk_method": ..., "permission": "me"} with tok-n
+def test_list_workspaces_reports_ragflow_status(
+    srv,
+): ...  # active -> ready; legacy -> ready; migrating -> preparing; retired -> unavailable
+def test_retention_purge_uses_workspace_token(
+    srv,
+): ...  # P3-8 purge of an archived active team deletes its documents dataset via tok-t, its memory dataset via the service key
+def test_move_projections_skips_active_scopes(
+    srv,
+): ...  # summary["skipped_active"] == 1; no service call for that scope
 def test_catalog_rows():
     assert CATALOG["WORKSPACE_PREPARING"]["http"] == 503 and "WORKSPACE_PREPARING" in WARNINGS
 ```
@@ -493,12 +663,18 @@ def test_catalog_rows():
 # tests/test_orchestrator_slice_e2e.py (replaces the ragflow_mcp patch)
 def test_tool_retrieval_uses_workspace_search(monkeypatch, llm_tool_call_once):
     calls = []
-    repo = StubRepo(search_corpus=lambda t, q, top_k=5: calls.append((t, q, top_k)) or {"results": [CHUNK]})
+    repo = StubRepo(
+        search_corpus=lambda t, q, top_k=5: calls.append((t, q, top_k)) or {"results": [CHUNK]}
+    )
     run_graph_step(principal("team_a"), "th1", "what changed?", repo)
     assert calls[-1] == ("team_a", "<model question>", 5)
-def test_degraded_retrieval_is_a_warning_not_a_failure(): ...   # search_corpus -> {"degraded": True, ...}: reply returned, warnings == [RAGFLOW_UNAVAILABLE]
+
+
+def test_degraded_retrieval_is_a_warning_not_a_failure(): ...  # search_corpus -> {"degraded": True, ...}: reply returned, warnings == [RAGFLOW_UNAVAILABLE]
 def test_ragflow_mcp_module_is_gone():
-    assert importlib.util.find_spec("extensions.custom_services.langchain_agent.ragflow_mcp") is None
+    assert (
+        importlib.util.find_spec("extensions.custom_services.langchain_agent.ragflow_mcp") is None
+    )
     assert "ragflow_mcp" not in Path(error_handlers.__file__).read_text()
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_orchestrator_slice_e2e.py -k "workspace_search or degraded_retrieval or module_is_gone"`. Expected: the first test fails because the graph still calls `retrieve_for_dataset` (no `search_corpus` call recorded), and `test_ragflow_mcp_module_is_gone` fails on `find_spec`.
@@ -557,42 +733,97 @@ def test_ragflow_mcp_module_is_gone():
 def test_active_forwards_workspace_token(native):
     native.client.get("/api/v1/datasets")
     assert native.ragflow_calls[-1].headers["authorization"] == "Bearer tok-a"
+
+
 def test_tenant_families_native_only(entered, native):
     assert entered.client.get("/api/v1/agents").json()["error"]["code"] == "ROUTE_NOT_ALLOWED"
-    assert native.client.get("/api/v1/agents").status_code == 200 and native.ragflow_calls[-1].url.path == "/api/v1/agents"
-@pytest.mark.parametrize("method,path", policy.DENIED_FAMILIES + [("POST", "/api/v1/datasets"), ("DELETE", "/api/v1/datasets"),
-    ("DELETE", "/api/v1/datasets/ds-a"), ("PATCH", "/api/v1/users/me/models"), ("POST", "/api/v1/agents/a1/webhook"),
-    ("POST", "/api/v1/agents/test_db_connection"), ("POST", "/api/v1/tasks/t1/cancel")])
+    assert (
+        native.client.get("/api/v1/agents").status_code == 200
+        and native.ragflow_calls[-1].url.path == "/api/v1/agents"
+    )
+
+
+@pytest.mark.parametrize(
+    "method,path",
+    policy.DENIED_FAMILIES
+    + [
+        ("POST", "/api/v1/datasets"),
+        ("DELETE", "/api/v1/datasets"),
+        ("DELETE", "/api/v1/datasets/ds-a"),
+        ("PATCH", "/api/v1/users/me/models"),
+        ("POST", "/api/v1/agents/a1/webhook"),
+        ("POST", "/api/v1/agents/test_db_connection"),
+        ("POST", "/api/v1/tasks/t1/cancel"),
+    ],
+)
 def test_denied_in_native_never_reaches_ragflow(native, method, path):
-    n = len(native.ragflow_calls); r = native.client.request(method, path, headers=ORIGIN)
-    assert r.status_code == 403 and r.json()["error"]["code"] == "ROUTE_NOT_ALLOWED" and len(native.ragflow_calls) == n
-def test_users_me_mass_assignment_denied(native): ...       # PATCH /users/me {"access_token": ""} -> 403, no upstream call
+    n = len(native.ragflow_calls)
+    r = native.client.request(method, path, headers=ORIGIN)
+    assert (
+        r.status_code == 403
+        and r.json()["error"]["code"] == "ROUTE_NOT_ALLOWED"
+        and len(native.ragflow_calls) == n
+    )
+
+
+def test_users_me_mass_assignment_denied(
+    native,
+): ...  # PATCH /users/me {"access_token": ""} -> 403, no upstream call
 def test_messages_user_id_overwritten(native):
-    native.client.post("/api/v1/messages", json={"memory_id": ["m1"], "user_id": "other", "agent_id": "a", "session_id": "s"}, headers=ORIGIN)
+    native.client.post(
+        "/api/v1/messages",
+        json={"memory_id": ["m1"], "user_id": "other", "agent_id": "a", "session_id": "s"},
+        headers=ORIGIN,
+    )
     assert json.loads(native.ragflow_calls[-1].content)["user_id"] == native.account_id
-def test_team_body_ids_need_owner_marker(native_team): ...  # /chat/completions {chat_id: teammate} -> 403 OUTSIDE_WORKSPACE; own chat -> forwarded; /chat/mindmap and /chat/recommendation {search_id: teammate} -> 403
-def test_personal_native_needs_no_marker(native): ...       # unmarked chat in a personal native session -> forwarded
+
+
+def test_team_body_ids_need_owner_marker(
+    native_team,
+): ...  # /chat/completions {chat_id: teammate} -> 403 OUTSIDE_WORKSPACE; own chat -> forwarded; /chat/mindmap and /chat/recommendation {search_id: teammate} -> 403
+def test_personal_native_needs_no_marker(
+    native,
+): ...  # unmarked chat in a personal native session -> forwarded
 def test_migrating_get_legacy_post_503(native, conn):
     _set_status(conn, "team_a", "migrating")
     assert native.client.get("/api/v1/datasets/ds-a/documents").status_code == 200
     assert native.ragflow_calls[-1].headers["authorization"] == "Bearer service-key"
     r = native.client.post("/api/v1/datasets/ds-a/documents", files=FILE, headers=ORIGIN)
-    assert r.status_code == 503 and r.json()["error"]["code"] == "WORKSPACE_PREPARING" and r.headers["retry-after"] == "5"
-def test_status_flip_seen_next_request(native, conn): ...   # active POST forwarded -> UPDATE migrating -> next POST 503, no sleep
-def test_unbound_inactive_scope_503_never_service_key(entered_unbound): ...   # directory dataset_id None, no row -> 503 WORKSPACE_PREPARING, ragflow_calls unchanged
-def test_dataset_rebind_keeps_session(native): ...          # directory dataset_id ds-a -> ds-n; next GET 200, session kept
+    assert (
+        r.status_code == 503
+        and r.json()["error"]["code"] == "WORKSPACE_PREPARING"
+        and r.headers["retry-after"] == "5"
+    )
+
+
+def test_status_flip_seen_next_request(
+    native, conn
+): ...  # active POST forwarded -> UPDATE migrating -> next POST 503, no sleep
+def test_unbound_inactive_scope_503_never_service_key(
+    entered_unbound,
+): ...  # directory dataset_id None, no row -> 503 WORKSPACE_PREPARING, ragflow_calls unchanged
+def test_dataset_rebind_keeps_session(
+    native,
+): ...  # directory dataset_id ds-a -> ds-n; next GET 200, session kept
 def test_removed_member_first_request(native):
     native.directory.clear()
     assert native.client.get("/api/v1/datasets").json()["error"]["code"] == "OUTSIDE_WORKSPACE"
     assert native.client.get("/api/v1/datasets").json()["error"]["code"] == "NO_SESSION"
-def test_missing_key_ring_fails_closed(native, monkeypatch): ...   # vault None + active row -> 503 RAGFLOW_UNAVAILABLE, no upstream call
+
+
+def test_missing_key_ring_fails_closed(
+    native, monkeypatch
+): ...  # vault None + active row -> 503 RAGFLOW_UNAVAILABLE, no upstream call
 # tests/test_gateway_native_inventory.py
-def test_every_vendored_route_classified(): ...     # each (method, path) from the P0-2 route inventory maps to exactly one rule
+def test_every_vendored_route_classified(): ...  # each (method, path) from the P0-2 route inventory maps to exactly one rule
 def test_tenant_rows_have_audit_evidence():
     audit = (ROOT / "docs/architecture/ragflow-workspace-route-audit.md").read_text()
     for r in policy.RULES:
-        if r.scope == "tenant": assert f"`{r.path_regex.pattern}`" in audit.split("## Native mode", 1)[1]
-def test_denied_families_denied_in_both_modes(): ... # classify(...).scope == "deny" for every DENIED_FAMILIES pair
+        if r.scope == "tenant":
+            assert f"`{r.path_regex.pattern}`" in audit.split("## Native mode", 1)[1]
+
+
+def test_denied_families_denied_in_both_modes(): ...  # classify(...).scope == "deny" for every DENIED_FAMILIES pair
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_gateway_native.py tests/test_gateway_native_inventory.py`. Expected: `ModuleNotFoundError: ...gateway.tenant_tokens`, then (with an empty module) `assert 'Bearer service-key' == 'Bearer tok-a'` and the agents and messages cases returning 403.
 - [x] **Step 3: Implement.** Check order in `route()` after P0-3's steps 1-4 (classify, public, session, membership): resolve `WorkspaceRoute`; answer `preparing` with 503; run `authorize` with the route; `forward` with `route.token` in native mode or the service key in legacy mode. `log_decision` records `scope=tenant` and the mode in `code` for 503 answers. `tenant_tokens.py` stays under 120 lines.
@@ -632,21 +863,42 @@ def test_denied_families_denied_in_both_modes(): ... # classify(...).scope == "d
 - [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_ragflow_migrate.py (QA Postgres; service and tenant FakeHttpClients)
-def test_dry_run_writes_nothing(mig): ...                # plan counts documents=2, projections_skipped=1; no item rows, no POST anywhere, status stays 'ready'
+def test_dry_run_writes_nothing(
+    mig,
+): ...  # plan counts documents=2, projections_skipped=1; no item rows, no POST anywhere, status stays 'ready'
 def test_two_pass_cutover(mig):
-    mig.legacy_docs(["a.pdf", "b.pdf", f"{uuid4()}.txt"]); out = migrate_scope(mig.ctx, "team_m", apply=True, settle_s=0)
+    mig.legacy_docs(["a.pdf", "b.pdf", f"{uuid4()}.txt"])
+    out = migrate_scope(mig.ctx, "team_m", apply=True, settle_s=0)
     assert out["status"] == "active" and mig.repo.bound_dataset_id("team_m") == "ds-native"
     assert mig.tenant_uploads() == ["a.pdf", "b.pdf"]
-def test_pass2_applies_source_deletions(mig): ...        # a.pdf deleted in source after pass 1 -> absent in target, item status 'deleted'
-def test_settle_wait_before_pass2(mig): ...              # a legacy upload injected during the settle window is copied in pass 2
-def test_meta_fields_and_enabled_copied(mig): ...        # target PUT carries meta_fields and enabled from the source document
+
+
+def test_pass2_applies_source_deletions(
+    mig,
+): ...  # a.pdf deleted in source after pass 1 -> absent in target, item status 'deleted'
+def test_settle_wait_before_pass2(
+    mig,
+): ...  # a legacy upload injected during the settle window is copied in pass 2
+def test_meta_fields_and_enabled_copied(
+    mig,
+): ...  # target PUT carries meta_fields and enabled from the source document
 def test_tag_kb_ids_remapped_or_dropped(mig): ...
-def test_annotations_remapped_in_cutover_transaction(mig): ...   # annotation on (ds-legacy, doc-a) -> (ds-native, doc-a2)
-def test_cas_refuses_changed_binding(mig): ...           # binding changed under us -> cutover refused, status 'migrating', annotations untouched
-def test_failed_parse_refuses_cutover_and_resumes(mig): ... # timeout -> item failed, status 'migrating'; re-run copies only that doc, then active
+def test_annotations_remapped_in_cutover_transaction(
+    mig,
+): ...  # annotation on (ds-legacy, doc-a) -> (ds-native, doc-a2)
+def test_cas_refuses_changed_binding(
+    mig,
+): ...  # binding changed under us -> cutover refused, status 'migrating', annotations untouched
+def test_failed_parse_refuses_cutover_and_resumes(
+    mig,
+): ...  # timeout -> item failed, status 'migrating'; re-run copies only that doc, then active
 def test_rollback_freezes_and_remaps_post_cutover_annotations(mig): ...
-def test_rollback_lists_stranded_native_objects(mig): ... # stranded includes the native agent and file; nothing deleted
-def test_purge_legacy_requires_active_and_clean_items(mig): ... # dry run lists ds-legacy; --apply deletes it only when every item is copied/skipped/deleted
+def test_rollback_lists_stranded_native_objects(
+    mig,
+): ...  # stranded includes the native agent and file; nothing deleted
+def test_purge_legacy_requires_active_and_clean_items(
+    mig,
+): ...  # dry run lists ds-legacy; --apply deletes it only when every item is copied/skipped/deleted
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_ragflow_migrate.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.ragflow_migrate'`.
 - [x] **Step 3: Implement** the steps above. Items are upserted on `(scope_id, kind, source_id)`, and `copied`, `skipped` and `deleted` items are skipped on a re-run. The CLI prints counts only. `ragflow_migrate.py` stays at 500 lines or fewer.
@@ -674,15 +926,29 @@ def test_purge_legacy_requires_active_and_clean_items(mig): ... # dry run lists 
 - [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_ragflow_migrate_chats.py
-def test_team_chat_recreated_with_marker(mig): ...     # chat over ds-legacy marked for a current member -> recreated over ds-native, marker kept
+def test_team_chat_recreated_with_marker(
+    mig,
+): ...  # chat over ds-legacy marked for a current member -> recreated over ds-native, marker kept
 def test_personal_chat_loses_marker(mig): ...
 def test_past_member_chat_not_exported(mig):
     out = migrate_chats(mig.ctx, "team_m", "ds-legacy", "ds-native", apply=True)
-    assert out["unattributed"] == 1 and mig.files_uploaded_for("u_removed") == [] and "chat-removed" not in mig.recreated_chats()
-def test_history_exported_to_current_member_only(mig): ... # one .md in u_member's personal tenant, folder "Chat history (migrated) 聊天记录（已迁移）"
-def test_mixed_workspace_chat_skipped_with_reason(mig): ... # skipped == [{"id": "chat-mixed", "reason": "spans_workspaces"}]
-def test_inactive_personal_tenant_defers_export(mig): ...  # reason personal_tenant_not_active; re-run after activation exports it once
-def test_rerun_is_idempotent(mig): ...                  # second apply: chats == 0, exported == 0
+    assert (
+        out["unattributed"] == 1
+        and mig.files_uploaded_for("u_removed") == []
+        and "chat-removed" not in mig.recreated_chats()
+    )
+
+
+def test_history_exported_to_current_member_only(
+    mig,
+): ...  # one .md in u_member's personal tenant, folder "Chat history (migrated) 聊天记录（已迁移）"
+def test_mixed_workspace_chat_skipped_with_reason(
+    mig,
+): ...  # skipped == [{"id": "chat-mixed", "reason": "spans_workspaces"}]
+def test_inactive_personal_tenant_defers_export(
+    mig,
+): ...  # reason personal_tenant_not_active; re-run after activation exports it once
+def test_rerun_is_idempotent(mig): ...  # second apply: chats == 0, exported == 0
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_ragflow_migrate_chats.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.ragflow_migrate_chats'`.
 - [x] **Step 3: Implement** the interface above. The marker of each current member is computed once per scope; a chat whose marker matches no current member counts as `unattributed` and is neither recreated nor exported.
@@ -713,14 +979,31 @@ def test_rerun_is_idempotent(mig): ...                  # second apply: chats ==
 ```python
 # tests/acceptance/test_cleanup.py (append; QA Postgres)
 def test_residue_counts_ragflow_tenants(qa_engine, registry):
-    registry.add_team("team_acc", qa_engine); _insert_tenant(qa_engine, "team_acc", "active")
+    registry.add_team("team_acc", qa_engine)
+    _insert_tenant(qa_engine, "team_acc", "active")
     assert cleanup.residue(qa_engine, registry)["ragflow_tenants"] == 1
-def test_retire_tenants_deletes_rows_and_skips_es_without_url(qa_engine, registry, recording_tenants, monkeypatch):
+
+
+def test_retire_tenants_deletes_rows_and_skips_es_without_url(
+    qa_engine, registry, recording_tenants, monkeypatch
+):
     monkeypatch.delenv("AM_ACCEPT_ES_URL", raising=False)
-    assert cleanup.retire_tenants(qa_engine, registry) == 1 and recording_tenants.retired == ["team_acc"]
-    assert cleanup.residue(qa_engine, registry)["ragflow_tenants"] == 0 and recording_tenants.es_calls == []
+    assert cleanup.retire_tenants(qa_engine, registry) == 1 and recording_tenants.retired == [
+        "team_acc"
+    ]
+    assert (
+        cleanup.residue(qa_engine, registry)["ragflow_tenants"] == 0
+        and recording_tenants.es_calls == []
+    )
+
+
 def test_tenancy_scenario_listed():
-    assert "tenancy" in subprocess.run(["bash", "scripts/acceptance/run.sh", "--dry-run"], capture_output=True, text=True).stdout
+    assert (
+        "tenancy"
+        in subprocess.run(
+            ["bash", "scripts/acceptance/run.sh", "--dry-run"], capture_output=True, text=True
+        ).stdout
+    )
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/acceptance/test_cleanup.py tests/acceptance/test_kit.py`. Expected: `KeyError: 'ragflow_tenants'`, `AttributeError: module 'scripts.acceptance.cleanup' has no attribute 'retire_tenants'`, and `AssertionError` on the dry-run listing.
 - [x] **Step 3: Implement** the scenario and cleanup step above. Every created scope, RAGFlow user and document is written to the registry before it is created. The scenario writes HTTP codes and counts to the evidence, never a token.
@@ -750,22 +1033,45 @@ def test_tenancy_scenario_listed():
 ```python
 # tests/test_gateway_no_service_key.py
 GW = ROOT / "extensions/custom_services/langchain_agent/gateway"
+
+
 def test_gateway_never_reads_the_service_key():
     assert not [p.name for p in GW.glob("*.py") if "RAGFLOW_API_KEY" in p.read_text()]
+
+
 def test_no_service_key_on_state(gateway):
     assert not hasattr(gateway.app.state, "ragflow_api_key")
+
+
 def test_every_forward_uses_a_workspace_token(native):
     for path in ("/api/v1/datasets", "/api/v1/agents", "/api/v1/thumbnails?doc_ids=d1"):
         native.client.get(path)
     assert {c.headers["authorization"] for c in native.ragflow_calls} == {"Bearer tok-a"}
-def test_legacy_binding_is_preparing(entered_legacy): ...   # non-active row with a directory dataset_id -> 503 WORKSPACE_PREPARING for GET and POST
+
+
+def test_legacy_binding_is_preparing(
+    entered_legacy,
+): ...  # non-active row with a directory dataset_id -> 503 WORKSPACE_PREPARING for GET and POST
 def test_compose_gateway_has_no_service_key():
-    gw = yaml.safe_load((ROOT / "docker-compose.platform.yml").read_text())["services"]["gateway"]["environment"]
+    gw = yaml.safe_load((ROOT / "docker-compose.platform.yml").read_text())["services"]["gateway"][
+        "environment"
+    ]
     assert "RAGFLOW_API_KEY" not in gw and "AM_RAGFLOW_TOKEN_KEYS" in gw
+
+
 def test_healthz_checks_key_ring(gateway_factory):
-    assert "token_keys" in gateway_factory(token_keys="").client.get("/healthz").json()["error"]["details"]["failed"]
+    assert (
+        "token_keys"
+        in gateway_factory(token_keys="")
+        .client.get("/healthz")
+        .json()["error"]["details"]["failed"]
+    )
+
+
 # extensions/memory (append to test_server_corpus_tenants.py)
-def test_legacy_scope_no_longer_served(srv): ...   # 'ready' row + legacy binding -> list_documents warning WORKSPACE_PREPARING; service_fake.calls == []
+def test_legacy_scope_no_longer_served(
+    srv,
+): ...  # 'ready' row + legacy binding -> list_documents warning WORKSPACE_PREPARING; service_fake.calls == []
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_gateway_no_service_key.py extensions/memory/test_server_corpus_tenants.py -k "service_key or workspace_token or preparing or compose_gateway or healthz or no_longer_served"`. Expected: `AssertionError: ['app.py']` (it still reads the key), the legacy GET answers 200 with the service key, and the compose test fails on `RAGFLOW_API_KEY`.
 - [x] **Step 3: Implement** the deletions under Files. Before editing, confirm the precondition on every deployment: `$PY -m extensions.memory.ragflow_tenants_cli status --json | jq .legacy` prints `0`, and record each result in the rc1 gate block.
@@ -806,10 +1112,16 @@ it('shows Agents, Memories and Files in member mode', () => {
 ```python
 # tests/test_memory_web_i18n.py (append)
 def test_shared_ragflow_note_in_both_locales():
-    for lang in ("en", "zh"): assert _d(lang)["team.sharedRagflowNote"]   # P5-3 loader
+    for lang in ("en", "zh"):
+        assert _d(lang)["team.sharedRagflowNote"]  # P5-3 loader
     assert "team.sharedRagflowNote" in (WEB / "screens" / "team.js").read_text()
+
+
 def test_guide_no_longer_says_hidden():
-    g = (WEB / "guide.html").read_text(); assert "are hidden" not in g and "已隐藏" not in g
+    g = (WEB / "guide.html").read_text()
+    assert "are hidden" not in g and "已隐藏" not in g
+
+
 # presence checks for the release record
 #   .venv/bin/am --version | grep -E '^am 0\.3\.0rc1 '
 #   grep -c '^### 0\.3\.0-rc1' docs/plans/2026-11-17-github-refresh.md

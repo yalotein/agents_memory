@@ -31,7 +31,7 @@ keep the two in sync.
 `agents_memory` — a self-hosted RAG + multi-agent **memory platform**: vendored RAGFlow
 (capability layer, via MCP) + a designed LangGraph/LangChain orchestrator that **owns
 memory** + a Postgres backing store with native accounts and access keys (any Postgres:
-plain, Pigsty or managed) + an A2A agent-to-agent protocol.
+plain, Pigsty or managed).
 Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · accounts:
 [`docs/usage/accounts.md`](docs/usage/accounts.md).
 
@@ -55,8 +55,10 @@ Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · accou
 - **Separate agent surfaces.** RAGFlow's native Agent workflow is part of its UI/tool layer. The
   optional agents-memory `POST /agent` orchestration path is separate and has its own implementation
   status in [`docs/architecture/component-status.md`](docs/architecture/component-status.md).
-  A2A is served by `extensions/platform/a2a_web.py`; the demo-skill
-  contract is `extensions/testing/a2a_skills_contract.py`.
+  The agent-to-agent relay (`agents_memory/platform/a2a_web.py`) and the demo fleet
+  (`agents_memory/testing/`) speak a private 0.1 dialect, not A2A 1.0. They are **frozen**
+  and are not the product's A2A layer: remote agents join debates through agents_debate's
+  A2A 1.0 seats. See [`docs/issues/2026-11-22-frozen-a2a-relay.md`](docs/issues/2026-11-22-frozen-a2a-relay.md).
 - **Vendored engine.** RAGFlow is upstream v0.27.2; see [`ragflow/UPSTREAM.md`](ragflow/UPSTREAM.md).
   Some `ragflow/*.md` files describe historical upstream designs. Current repository status lives
   in [`docs/architecture/component-status.md`](docs/architecture/component-status.md).
@@ -101,7 +103,7 @@ Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · accou
 
 ## Common commands
 
-Root `pyproject.toml` makes the repo pip-installable (`pip install -e .[dev]`). Test config:
+Root `pyproject.toml` makes the repo pip-installable (`pip install -e ".[dev]"`). Test config:
 `pyproject.toml` `[tool.pytest.ini_options]`. Test roots and the gate: `bash scripts/gate_local.sh`
 ([testing-and-development](docs/architecture/testing-and-development.md#local-gate)). Current
 counts: the gate summary in the newest release changelog.
@@ -109,11 +111,11 @@ counts: the gate summary in the newest release changelog.
 Full picture: [`docs/architecture/testing-and-development.md`](docs/architecture/testing-and-development.md).
 
 ```bash
-pip install -e .[dev]                         # dev setup
+pip install -e ".[dev]"                       # dev setup
 ruff check . ; pytest                          # lint + test (config in pyproject.toml)
-bash scripts/gate_local.sh                    # the release gate: ruff, unit, real-Postgres gates, JS, image (--fast skips image, --no-db skips DB)
+bash scripts/gate_local.sh                    # the release gate: ruff, unit, real-Postgres gates, restore drill, JS, image (--fast skips image, --no-db skips DB)
 
-# A2A multi-agent test fleet — alpha:8010 beta:8011 gamma:8012 (loopback-only binds)
+# Frozen private A2A demo fleet — alpha:8010 beta:8011 gamma:8012 (loopback-only binds)
 docker compose -f deploy/docker-compose.test.yml up -d --build
 python tests/test_real_a2a.py
 docker compose -f deploy/docker-compose.test.yml down -v

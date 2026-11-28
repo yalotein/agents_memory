@@ -164,7 +164,8 @@ def test_fix_removes_stale_docmind_rows_in_a_rolled_back_transaction(db):
     tenant = "t_g3_" + uuid.uuid4().hex[:20]
     now_ms, stamp = 1791000000000, "2026-10-04 00:00:00"
     cur.execute(
-        "insert into tenant_model_provider (id, create_time, create_date, update_time, update_date, provider_name, tenant_id)"
+        "insert into tenant_model_provider (id, create_time, create_date, update_time, "
+        "update_date, provider_name, tenant_id)"
         " values (%s,%s,%s,%s,%s,'Docmind',%s)",
         ("g3prov" + uuid.uuid4().hex[:20], now_ms, stamp, now_ms, stamp, tenant),
     )
@@ -177,12 +178,14 @@ def test_fix_removes_stale_docmind_rows_in_a_rolled_back_transaction(db):
     def add_instance(name: str, config: dict) -> str:
         iid = "g3i" + uuid.uuid4().hex[:22]
         cur.execute(
-            "insert into tenant_model_instance (id, create_time, create_date, update_time, update_date, instance_name, provider_id, api_key, status, extra)"
+            "insert into tenant_model_instance (id, create_time, create_date, update_time, "
+            "update_date, instance_name, provider_id, api_key, status, extra)"
             " values (%s,%s,%s,%s,%s,%s,%s,%s,'active','{}')",
             (iid, now_ms, stamp, now_ms, stamp, name, pid, json.dumps(config)),
         )
         cur.execute(
-            "insert into tenant_model (id, create_time, create_date, update_time, update_date, model_name, provider_id, instance_id, model_type, status, extra)"
+            "insert into tenant_model (id, create_time, create_date, update_time, update_date, "
+            "model_name, provider_id, instance_id, model_type, status, extra)"
             " values (%s,%s,%s,%s,%s,'docmind-layout',%s,%s,64,'active','{}')",
             ("g3m" + uuid.uuid4().hex[:22], now_ms, stamp, now_ms, stamp, pid, iid),
         )

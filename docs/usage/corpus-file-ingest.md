@@ -19,9 +19,9 @@ A few terms first:
 
 The tools are `upload_document`, `parse_document`, `list_documents` and
 `search_documents`. They are part of the platform's **own** MCP server,
-`extensions/memory/server.py`, next to the memory tools. Start that server over stdio with
-`am mcp serve` (`python -m extensions.memory mcp serve`). The document tools are registered
-in `extensions/memory/server_tools_documents.py`.
+`agents_memory/memory/server.py`, next to the memory tools. Start that server over stdio with
+`am mcp serve` (`python -m agents_memory.memory mcp serve`). The document tools are registered
+in `agents_memory/memory/server_tools_documents.py`.
 
 They are **not** part of the vendored RAGFlow MCP server on `:9382`. That server is
 upstream's retrieval-only server with three tools (`ragflow_retrieval`,
@@ -34,7 +34,7 @@ this design was chosen is recorded in
 
 | Env var | Required | Purpose |
 |---|---|---|
-| `RAGFLOW_API_KEY` | yes | Server-side RAGFlow API key (the same one `search_documents` uses). Unset → every document tool returns the honest degraded envelope. |
+| `RAGFLOW_API_KEY` | yes | Server-side RAGFlow API key (the same one `search_documents` uses). Unset → every document tool answers with a `RAGFLOW_UNCONFIGURED` warning and empty results. |
 | `RAGFLOW_BASE_URL` | no | RAGFlow base URL. `RagflowIndex.from_env` falls back to `RAGFLOW_API_URL`, then `http://localhost:9380`; `scripts/secrets.sh` sets `http://127.0.0.1:9380`. |
 | `RAGFLOW_DATASET_PREFIX` | no | Prefix of each workspace's default dataset name, `<prefix>::<workspace id>` (default `agent-memory`). Memory datasets use the same prefix. |
 
@@ -63,9 +63,11 @@ carrying `wedge_tenant`/`event_id` metadata), so only uploaded files come back.
 The access key comes from the connection (`AGENTS_MEMORY_API_KEY` or the bearer token),
 never from a tool argument.
 
-Each tool returns either its success shape or `{"degraded": true, "reason": ...}`. The
-second is the *honest degraded envelope*: the tool says it could not do the work instead of
-inventing results. A workspace the caller is not a member of returns the closed
+Each tool returns its success shape, with a `warnings` list when it could not do the work:
+`{"warnings": [{"code": "RAGFLOW_UNCONFIGURED", "message": "...", "message_zh": "...",
+"details": {}}]}`, with empty results and nothing stored. The tool says it could not do the
+work instead of inventing results, so **check `warnings` before you read an empty answer as
+"nothing there"**. A workspace the caller is not a member of returns the closed
 `WORKSPACE_NOT_AVAILABLE` (404) envelope instead. No path ever fabricates results.
 
 ### `upload_document` — put a file into the corpus
@@ -139,18 +141,26 @@ search_documents(query: str,
 Success: `{"query", "source": "ragflow_corpus", "results": [{"rank", "source_ref",
 "document_id", "dataset_id", "snippet", "score"}]}`. `source_ref` is the file name and
 `snippet` is at most 400 characters. A search never creates a dataset; a workspace with no
-documents returns an empty `results` list.
+documents returns an empty `results` list, and so does a search that could not reach the index:
+only `warnings` tells the two apart.
 
-## Degraded behavior (all four tools)
+## When the index cannot be reached (all four tools)
 
-| Condition | `reason` prefix |
+The call keeps its success shape and carries a `warnings` entry that says why. What could not
+be done was not done: a search has empty `results`, an upload stores nothing. The entry's
+`code` is one of:
+
+| Condition | `warnings[].code` |
 |---|---|
-| `RAGFLOW_API_KEY` unset (index is no-op) | `ragflow_not_configured: …` |
-| workspace dataset cannot be resolved (index live, resolution degraded) | `ragflow_dataset_unavailable: …` |
-| the workspace's RAGFlow tenant is still being prepared (`list_documents`, `search_documents`) | `workspace_preparing` |
-| RAGFlow call failed (HTTP/RAGFlow error) | `ragflow_upload_failed` / `ragflow_parse_failed` / `ragflow_list_failed` / `ragflow_corpus_retrieval_failed` (detail in server logs) |
+| `RAGFLOW_API_KEY` unset (the index is a no-op) | `RAGFLOW_UNCONFIGURED` |
+| the workspace's RAGFlow tenant is still being prepared (`list_documents`, `search_documents`) | `WORKSPACE_PREPARING` |
+| the workspace's dataset cannot be resolved (the index is live) | `DATASET_UNAVAILABLE` |
+| a RAGFlow call failed (an HTTP or RAGFlow error) | `RAGFLOW_UNAVAILABLE` |
 
-Some failures are closed errors, not degraded answers:
+Each entry also carries the catalog's English and Chinese `message`. The detail of a failed
+call is in the server log.
+
+Some failures are closed errors, not warnings:
 
 - A workspace the caller cannot use answers the closed `WORKSPACE_NOT_AVAILABLE` 404
   envelope. RAGFlow is never touched for it.
@@ -163,10 +173,10 @@ Some failures are closed errors, not degraded answers:
 ## Try it against a live RAGFlow
 
 Unit and contract tests cover these tools without a live RAGFlow:
-`tests/extensions/test_ragflow_index_corpus.py`, `extensions/memory/test_server_corpus.py`,
-`extensions/memory/test_server_corpus_binding.py`,
-`extensions/memory/test_server_corpus_teams.py` and
-`extensions/memory/test_server_corpus_tenants.py` (mocked RAGFlow HTTP or a stub index).
+`tests/extensions/test_ragflow_index_corpus.py`, `agents_memory/memory/test_server_corpus.py`,
+`agents_memory/memory/test_server_corpus_binding.py`,
+`agents_memory/memory/test_server_corpus_teams.py` and
+`agents_memory/memory/test_server_corpus_tenants.py` (mocked RAGFlow HTTP or a stub index).
 The live acceptance suite's `documents` and `datasets` scenarios run the same path for real
 ([acceptance.md](acceptance.md)).
 

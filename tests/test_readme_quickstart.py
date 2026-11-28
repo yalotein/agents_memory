@@ -28,7 +28,8 @@ def test_quick_start_needs_no_npm_and_uses_valid_deploy_actions(readme):
 
 def test_ragflow_starts_from_its_generated_env_file(readme):
     assert readme.index("platform_deploy.py ragflow-env") < readme.index(
-        "docker compose -f ragflow/docker/docker-compose.yml")
+        "docker compose -f ragflow/docker/docker-compose.yml"
+    )
 
 
 def test_a2a_demo_generates_secrets_before_starting_the_fleet():

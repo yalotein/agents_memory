@@ -9,13 +9,14 @@ import threading
 import time
 import uuid
 
+import httpx
 import pytest
 import sqlalchemy as sa
 import uvicorn
+from _repo_test_support import _OWNER_URL
 
-from extensions.memory import accounts, cli
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
-from extensions.memory._repo_test_support import _OWNER_URL
+from agents_memory.memory import accounts, cli, keymint
+from agents_memory.memory._dsn import APP_DSN_ENV, resolve_dsn
 
 pytestmark = pytest.mark.e2e
 
@@ -47,7 +48,7 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
     password = "local-only-password"
     monkeypatch.setenv("AGENTS_MEMORY_CREDENTIALS", str(tmp_path / "credentials.json"))
 
-    from extensions.platform.app import create_app
+    from agents_memory.platform.app import create_app
 
     api_port = _free_loopback_port()
     api_server = uvicorn.Server(
@@ -82,7 +83,9 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
         monkeypatch.setenv("HOME", str(tmp_path))  # config.toml lands in the tmp HOME
 
         def run(*argv: str, stdin: str = "") -> object:
-            monkeypatch.setattr("sys.stdin", io.StringIO(stdin))  # not a TTY: the password is line one
+            monkeypatch.setattr(
+                "sys.stdin", io.StringIO(stdin)
+            )  # not a TTY: the password is line one
             assert cli.main([*argv, "--json"]) == 0, argv
             return json.loads(capsys.readouterr().out)
 
@@ -93,11 +96,30 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
         key_id, plaintext = saved["key_id"], saved["api_key"]
         assert key_id == signed_in["key_id"] and plaintext.startswith("sk_am_")
 
+        assert run("me", "language", "set", "zh") == {"user_id": sub, "language": "zh"}  # NEW-059
+        assert run("auth", "whoami")["language"] == "zh"
+
         team_id = run("teams", "create", "remote CLI retention QA")["team_id"]
         assert [t["team_id"] for t in run("teams", "list")["teams"]] == [team_id]
         assert [m["user_id"] for m in run("teams", "members", "list", team_id)["members"]] == [sub]
-        assert run("teams", "members", "add", team_id, member_sub)["user_id"] == member_sub
-        assert {m["user_id"] for m in run("teams", "members", "list", team_id)["members"]} == {sub, member_sub}
+        added = run(
+            "teams", "members", "add", team_id, member_sub
+        )  # an existing account: invited (MSEC-08)
+        assert added["user_id"] == member_sub
+        with engine.begin() as conn:
+            member_key, _ = keymint.mint_key(
+                conn, sub=member_sub, tenant=member_sub, user=member_sub
+            )
+        accepted = httpx.post(
+            f"http://127.0.0.1:{api_port}/am/v1/invites/{added['invite_id']}/accept",
+            headers={"Authorization": f"Bearer {member_key}"},
+            timeout=10,
+        )
+        assert accepted.status_code == 200, accepted.text
+        assert {m["user_id"] for m in run("teams", "members", "list", team_id)["members"]} == {
+            sub,
+            member_sub,
+        }
         run("teams", "members", "remove", team_id, member_sub, "--yes")
         assert [m["user_id"] for m in run("teams", "members", "list", team_id)["members"]] == [sub]
 
@@ -113,15 +135,8 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
             def delete_corpus_document(self, _dataset: str, _document: str) -> bool:
                 return True
 
-        class _IndexFactory:
-            @staticmethod
-            def from_env() -> _EmptyIndex:
-                return _EmptyIndex()
-
-        app_module = __import__(
-            "extensions.platform.app", fromlist=["app"]
-        )
-        monkeypatch.setattr(app_module, "RagflowIndex", _IndexFactory)
+        app_module = __import__("agents_memory.platform.app", fromlist=["app"])
+        monkeypatch.setattr(app_module, "_shared_index", _EmptyIndex)
 
         policy = run("teams", "retention", "set", team_id, "30")
         assert policy["retention_days"] == 30 and policy["document_retention_days"] is None
@@ -129,7 +144,9 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
 
         with engine.connect() as conn:
             row = conn.execute(
-                sa.text("SELECT status, tenant, user_id, sub FROM agents_memory.api_keys WHERE id = :key_id"),
+                sa.text(
+                    "SELECT status, tenant, user_id, sub FROM agents_memory.api_keys WHERE id = :key_id"
+                ),
                 {"key_id": key_id},
             ).one()
         assert tuple(row) == ("active", sub, sub, sub)
@@ -175,6 +192,9 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
                     {"t": team_id},
                 )
         with engine.begin() as conn:  # auth_tokens cascade with the account
+            conn.execute(
+                sa.text("DELETE FROM agents_memory.api_keys WHERE sub = :m"), {"m": member_sub}
+            )
             conn.execute(
                 sa.text("DELETE FROM agents_memory.accounts WHERE user_id = ANY(:u)"),
                 {"u": [sub, member_sub]},

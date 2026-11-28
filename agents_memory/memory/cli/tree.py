@@ -1,0 +1,328 @@
+"""The ``am`` argparse tree, generated from the verb registry (contract section 6).
+
+Grammar: ``am <noun> <verb> [<positionals>] [options]``. Data-plane commands
+come from each ``Verb.cli_path``; their options are the MCP arguments in
+kebab-case (types, enums and ``required`` from the live schema), and the global
+``--workspace`` fills ``workspace_id``. Control-plane commands take the options
+in :data:`CONTROL_OPTIONS`. Global flags work before or after the verb.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import importlib.metadata
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+from ..error_catalog import error_body
+from ..verbs import VERBS, ArgSpec, Verb, arg_specs
+from . import admin_users, auth, help_text, local, remote
+from .messages import Refused, confirm, confirm_typed
+from .printers import CliError
+
+GLOBAL_FLAGS = (
+    "--profile",
+    "--workspace",
+    "--json",
+    "--lang",
+    "--yes/-y",
+    "--api-key-stdin",
+    "--as",
+    "--verbose",
+    "--version",
+)
+# Operator command outside the registry (contract section 5, auth.magic_link / password_reset).
+EXTRA_VERBS = (
+    Verb("accounts.link", None, "accounts link"),
+    Verb("admin.teams.list", None, "admin teams list"),
+)
+_TYPES = {"integer": int, "number": float}
+_POSITIONAL_DEST = {"file": "filename"}  # documents upload <file> sends filename + content_base64
+_ROLE = ("member", "owner")
+
+
+def _globals(suppress: bool, lang: str = "en") -> argparse.ArgumentParser:
+    """Global flags: real defaults on the root, ``SUPPRESS`` on every subcommand."""
+    p = argparse.ArgumentParser(add_help=False)
+
+    def d(value: Any) -> Any:
+        return argparse.SUPPRESS if suppress else value
+
+    def h(dest: str) -> str:
+        return help_text.text(help_text.GLOBAL_HELP, dest, lang)
+
+    p.add_argument("--profile", default=d(None), help=h("profile"))
+    p.add_argument("--workspace", default=d(None), metavar="ID", help=h("workspace"))
+    p.add_argument("--json", action="store_true", default=d(False), help=h("json"))
+    p.add_argument("--lang", choices=("en", "zh"), default=d(None), help=h("lang"))
+    p.add_argument("-y", "--yes", action="store_true", default=d(False), help=h("yes"))
+    p.add_argument(
+        "--api-key-stdin", action="store_true", default=d(False), help=h("api_key_stdin")
+    )
+    p.add_argument("--as", dest="as_user", default=d(None), metavar="USER", help=h("as_user"))
+    p.add_argument("--verbose", action="store_true", default=d(False), help=h("verbose"))
+    p.add_argument("--version", action="store_true", default=d(False), help=h("version"))
+    return p
+
+
+GLOBAL_DESTS = frozenset(a.dest for a in _globals(False)._actions) | {"help"}
+
+
+def _json_value(kind: str):
+    want = dict if kind == "object" else list
+
+    def parse(raw: str) -> Any:
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise argparse.ArgumentTypeError(f"invalid JSON: {exc.msg}") from exc
+        if not isinstance(value, want):
+            raise argparse.ArgumentTypeError(f"expected a JSON {kind}")
+        return value
+
+    return parse
+
+
+def _key_days(raw: str) -> int:
+    """``--expires-days``: 1..3650, the bounds the HTTP route enforces (CreateKeyRequest)."""
+    days = int(raw)
+    if not 1 <= days <= 3650:
+        raise argparse.ArgumentTypeError("must be between 1 and 3650")
+    return days
+
+
+def _type(spec: ArgSpec) -> Any:
+    return _json_value(spec.kind) if spec.kind in ("object", "array") else _TYPES.get(spec.kind)
+
+
+# verb id -> extra options: (flags, argparse kwargs).
+CONTROL_OPTIONS: dict[str, tuple[tuple[tuple[str, ...], dict], ...]] = {
+    "auth.login": (
+        (("--email",), {"help": "Account email (prompted when absent)."}),
+        (("--host",), {"help": argparse.SUPPRESS}),
+    ),
+    "auth.logout": (
+        (("--keep-key",), {"action": "store_true", "help": "Keep the saved key valid."}),
+    ),
+    "keys.list": (
+        (("--include-revoked",), {"action": "store_true", "help": "Include revoked keys."}),
+        (("--limit",), {"type": int, "help": "Page size (default 50)."}),
+        (("--cursor",), {"help": "next_cursor of the previous page."}),
+    ),
+    "keys.create": (
+        (("--label",), {"help": "Key label."}),
+        (("--host",), {"help": "Host the key runs on."}),
+        (("--expires-days",), {"type": _key_days, "help": "Days until the key stops working."}),
+    ),
+    "keys.revoke": ((("--all",), {"action": "store_true", "help": "Revoke every active key."}),),
+    "members.add": ((("--role",), {"choices": _ROLE, "default": "member"}),),
+    "invites.create": ((("--role",), {"choices": _ROLE, "default": "member"}),),
+    "retention.set": (
+        (("--document-days",), {"type": int, "help": "Purge documents after N days."}),
+    ),
+    "retention.run": (
+        (("--dry-run",), {"action": "store_true", "help": "Only count what would go."}),
+    ),
+}
+
+
+def _add_positional(leaf: argparse.ArgumentParser, raw: str, specs: dict[str, ArgSpec]) -> None:
+    name = raw.rstrip("?.")
+    kwargs: dict[str, Any] = {"metavar": name.replace("_", "-")}
+    if raw.endswith("?"):
+        kwargs["nargs"] = "?"
+    elif raw.endswith("..."):
+        kwargs["nargs"] = "*"  # keys revoke <key-id>... or --all (checked after parsing)
+    if name in specs and _type(specs[name]):
+        kwargs["type"] = _type(specs[name])
+    if name == "days":
+        kwargs["type"] = int
+    if name == "role":
+        kwargs["choices"] = _ROLE
+    if name == "language":
+        kwargs["choices"] = ("en", "zh")
+    leaf.add_argument(_POSITIONAL_DEST.get(name, name), **kwargs)
+
+
+def _add_leaf(sub: Any, word: str, verb: Verb, parent: argparse.ArgumentParser, lang: str) -> None:
+    summary = (
+        help_text.text(help_text.TOOL_HELP, verb.mcp, lang)
+        if verb.mcp
+        else help_text.text(help_text.CONTROL_HELP, verb.id, lang)
+    )
+    leaf = sub.add_parser(
+        word, parents=[parent], help=summary, description=summary, allow_abbrev=False
+    )
+    leaf.set_defaults(_verb=verb, _node=leaf)
+    specs = {s.name: s for s in arg_specs(verb.mcp)} if verb.mcp else {}
+    taken = {_POSITIONAL_DEST.get(p.rstrip("?."), p.rstrip("?.")) for p in verb.positionals}
+    for raw in verb.positionals:
+        _add_positional(leaf, raw, specs)
+    for spec in specs.values():
+        if spec.name in taken or spec.name == "workspace_id":
+            continue
+        flag = "--" + spec.name.replace("_", "-")
+        if spec.kind == "boolean":
+            leaf.add_argument(
+                flag, dest=spec.name, action="store_true", default=None, help=spec.description
+            )
+            continue
+        leaf.add_argument(
+            flag,
+            dest=spec.name,
+            type=_type(spec),
+            choices=spec.enum or None,
+            required=spec.required,
+            default=None,
+            help=spec.description,
+        )
+    for flags, kwargs in CONTROL_OPTIONS.get(verb.id, ()):
+        leaf.add_argument(*flags, **kwargs)
+    if verb.id.startswith(("admin.users.", "accounts.")):
+        admin_users.add_options(verb.id, leaf)
+
+
+def build_parser(verbs: tuple[Verb, ...] = VERBS, lang: str = "en") -> argparse.ArgumentParser:
+    """The whole ``am`` tree: one leaf per verb, one group per noun prefix; help text in ``lang``."""
+    # No prefix matching: removed 0.1 flags (``--thread``, ``--api-key``) must not resolve to new ones.
+    root = argparse.ArgumentParser(
+        prog="am",
+        description="agents-memory CLI: am <noun> <verb> [options]",
+        parents=[_globals(False, lang)],
+        allow_abbrev=False,
+    )
+    root.set_defaults(_verb=None, _node=root)
+    parent = _globals(True, lang)
+    groups: dict[tuple[str, ...], Any] = {(): root.add_subparsers(metavar="<command>")}
+    for verb in (*verbs, *EXTRA_VERBS):
+        words = tuple(verb.cli_path.split())
+        for depth in range(1, len(words)):
+            if words[:depth] not in groups:
+                node = groups[words[: depth - 1]].add_parser(
+                    words[depth - 1],
+                    parents=[parent],
+                    allow_abbrev=False,
+                    help=help_text.text(help_text.GLOBAL_HELP, "commands", lang).format(
+                        group=" ".join(words[:depth])
+                    ),
+                )
+                node.set_defaults(_verb=None, _node=node)
+                groups[words[:depth]] = node.add_subparsers(metavar="<verb>")
+        _add_leaf(groups[words[:-1]], words[-1], verb, parent, lang)
+    return root
+
+
+def check_args(parser: argparse.ArgumentParser, verb: Verb, args: argparse.Namespace) -> None:
+    """Cross-field usage rules argparse cannot express (exit 2 before any I/O)."""
+    if verb.id == "keys.revoke" and bool(args.key_id) == bool(args.all):
+        args._node.error("give key ids or --all, not both or neither")
+
+
+# verb id -> (impact message key, message values from the parsed args).
+_IMPACT: dict[str, Any] = {
+    "teams.delete": lambda a: ("impact.teams.delete", {"team": a.team_id}),
+    "members.leave": lambda a: ("impact.teams.leave", {"team": a.team_id}),
+    "teams.transfer": lambda a: ("impact.teams.transfer", {"team": a.team_id, "user": a.user_id}),
+    "members.remove": lambda a: ("impact.members.remove", {"team": a.team_id, "user": a.user_id}),
+    "retention.run": lambda a: ("impact.retention.run", {"team": a.team_id}),
+    "memory.forget": lambda a: ("impact.memory.forget", {"id": a.memory_id}),
+    "provenance.redact": lambda a: ("impact.provenance.redact", {"id": a.provenance_id}),
+    "annotations.delete": lambda a: ("impact.annotations.delete", {"id": a.annotation_id}),
+    "prompts.delete": lambda a: ("impact.prompts.delete", {"id": a.template_id}),
+    "admin.users.disable": lambda a: ("impact.users.disable", {"user": a.email or a.user_id}),
+}
+
+
+def confirm_destructive(verb: Verb, args: argparse.Namespace, ctx: Any) -> None:
+    """Ask before any request of a destructive command; raise ``Refused`` unless confirmed."""
+    if not verb.destructive or (verb.id == "retention.run" and args.dry_run):
+        return
+    if verb.id == "datasets.delete":
+        tty = not ctx.json and sys.stdin.isatty()
+        if not (
+            ctx.yes or tty
+        ):  # refuse before the name lookup: no request without a confirmation path
+            raise Refused("impact.datasets.delete")
+        args.confirm_name = _dataset_name(args, ctx)
+        if not ctx.json:
+            confirm_typed(
+                "impact.datasets.delete",
+                args.confirm_name,
+                ctx.lang,
+                yes=ctx.yes,
+                tty=tty,
+                name=args.confirm_name,
+            )
+        return
+    if verb.id == "keys.revoke":
+        key, kw = (
+            ("impact.keys.revoke_all", {})
+            if args.all
+            else ("impact.keys.revoke", {"ids": ", ".join(args.key_id)})
+        )
+    elif verb.id == "auth.logout":
+        key, kw = "impact.auth.logout", {"id": auth.saved_key_id(ctx.profile) or "-"}
+    else:
+        key, kw = _IMPACT[verb.id](args)
+    if ctx.json:  # stderr stays one JSON envelope: no impact line, no prompt; scripts pass --yes
+        if not ctx.yes:
+            raise Refused(key)
+        return
+    confirm(key, ctx.lang, yes=ctx.yes, tty=sys.stdin.isatty(), **kw)
+
+
+def _dataset_name(args: argparse.Namespace, ctx: Any) -> str:
+    """``datasets delete``: the name to confirm, read from ``datasets list``."""
+    if ctx.mode == "local":
+        rows = local.CONTROL["datasets.list"](args, ctx)["datasets"]
+    else:
+        rows = remote.control("datasets.list", args, ctx)["datasets"]
+    row = next((r for r in rows if r["dataset_id"] == args.dataset_id), None)
+    if row is None:
+        raise CliError(error_body("NOT_FOUND", details={"object": "dataset"}))
+    if row["is_default"]:
+        raise CliError(error_body("CONFLICT", details={"reason": "default_dataset"}))
+    return row["name"]
+
+
+def tool_arguments(verb: Verb, args: argparse.Namespace, ctx: Any) -> dict:
+    """The MCP arguments of a data-plane command: given options, stdin and file reads, and the workspace."""
+    out = {
+        s.name: getattr(args, s.name)
+        for s in arg_specs(verb.mcp)
+        if getattr(args, s.name, None) is not None
+    }
+    if verb.id == "memory.remember" and out.get("text") == "-":
+        out["text"] = sys.stdin.read().strip()
+    if verb.id == "documents.upload" and "content" not in out and "content_base64" not in out:
+        path = out["filename"]
+        data = sys.stdin.buffer.read() if path == "-" else Path(path).read_bytes()
+        out["filename"] = "stdin.txt" if path == "-" else Path(path).name
+        out["content_base64"] = base64.b64encode(data).decode()
+    if ctx.workspace:
+        out["workspace_id"] = ctx.workspace
+    return out
+
+
+def version_line() -> str:
+    """``am <package version> (<git sha or unknown>)``."""
+    try:
+        version = importlib.metadata.version("agents-memory")
+    except importlib.metadata.PackageNotFoundError:
+        version = "unknown"
+    try:
+        sha = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=Path(__file__).resolve().parents[3],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        sha = ""
+    return f"am {version} ({sha or 'unknown'})"

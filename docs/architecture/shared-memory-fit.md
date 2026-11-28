@@ -28,21 +28,21 @@ The embedding-bind failure that blocked parsing at the time was fixed the same d
 
 The rest of this page is the audit as written on 2026-09-27. File and line references,
 tool counts and module paths are as of that date and are not kept up to date. "The memory
-service" means the event-sourced memory layer in `extensions/memory/`.
+service" means the event-sourced memory layer in `agents_memory/memory/`.
 
 ### Fit matrix
 
 | # | Requirement | Verdict | Evidence (file:line) |
 |---|-------------|---------|----------------------|
 | 1 | Individual agent memory | **Real** | Event-sourced memory service in Postgres `agents_memory` schema — append-only `investigation_events` + projections, scope enforced in SQL on every read/write; 16-tool MCP surface (14 at audit time, +`redact_quote`/`list_investigations` in the same-day memory service fixes), `am` CLI, `/agent` orchestrator slice. Detail below. |
-| 2 | Team / shared memory | **Absent** | Identity is pinned to `tenant == user == sub` at three sites; no membership table or ACL anywhere in `extensions/`; the RAGFlow-native team model that could fill the gap is vendored but completely unwired. Detail below. |
+| 2 | Team / shared memory | **Absent** | Identity is pinned to `tenant == user == sub` at three sites; no membership table or ACL anywhere in `agents_memory/`; the RAGFlow-native team model that could fill the gap is vendored but completely unwired. Detail below. |
 | 3 | Files as first-class carriers | **Partial** | Provenance model with redactable quotes + locators is real; best-effort write-through of memory events into per-tenant RAGFlow datasets is real but fake-tested and live-gated; agent-facing file ingest/retrieval tools were lost in the v0.27.2 sync; no structural provenance. Detail below. |
 | 4 | Context compression | **Partial** | `recall_investigation` ships a genuine four-axis deterministic compression; everything else on the agent path returns verbatim rows, and no token/char budget or session compaction exists anywhere in the app seam. Detail below. |
 
 ### 1. Individual agent memory: real
 
 - **Event-sourced core.** Postgres schema `agents_memory` from three migrations:
-  `extensions/memory/migrations/0001_initial.sql` (append-only `investigation_events` at
+  `agents_memory/memory/migrations/0001_initial.sql` (append-only `investigation_events` at
   `:20`, projections `findings` `:52`, `ruled_out` `:70`, `sources` `:86-101`,
   redactable `claim_content` `:105-116`, `claim_provenance` `:121-146`, hashed `api_keys`),
   `0002_general_memory.sql:13` (agent-agnostic `memories`), and
@@ -50,15 +50,15 @@ service" means the event-sourced memory layer in `extensions/memory/`.
 - **Scope is the contract.** Every memory row is scoped `(tenant, user_id, namespace,
   thread_id)` — the scope index is declared in SQL
   (`migrations/0002_general_memory.sql:31-32`) and every repo query re-asserts the full
-  scope in its WHERE clause (e.g. `extensions/memory/repo.py:826-867`). A cross-user or
+  scope in its WHERE clause (e.g. `agents_memory/memory/repo.py:826-867`). A cross-user or
   cross-tenant read collapses to NOT_FOUND via the ownership guard
   `MemoryRepo._assert_exists` (`repo.py:692-709`), so user B cannot even probe whether user
   A's investigation exists. This behavior is CI-gated
-  (`extensions/memory/test_repo.py:852-858`).
-- **Three real surfaces.** A 16-tool FastMCP server (`extensions/memory/server.py`,
-  `TOOL_ORDER`; 14 at audit time, +`redact_quote`/`list_investigations` later that day), the `am` CLI (`extensions/memory/cli.py`), and the `POST /agent`
+  (`agents_memory/memory/test_repo.py:852-858`).
+- **Three real surfaces.** A 16-tool FastMCP server (`agents_memory/memory/server.py`,
+  `TOOL_ORDER`; 14 at audit time, +`redact_quote`/`list_investigations` later that day), the `am` CLI (`agents_memory/memory/cli.py`), and the `POST /agent`
   orchestrator slice — deterministic recall → compose → persist
-  (`extensions/platform/orchestrator.py:48-96`, recall capped at
+  (`agents_memory/platform/orchestrator.py:48-96`, recall capped at
   `RECALL_LIMIT = 10` `:37`).
 - **Provenance with redaction.** Claims carry citations whose quotes live in the separately
   redactable `claim_content` table, so *forget* removes the PII while the structural
@@ -69,18 +69,18 @@ service" means the event-sourced memory layer in `extensions/memory/`.
 ### 2. Team and shared memory: absent
 
 - **Identity = tenant = user everywhere.** Verified pins:
-  `extensions/platform/auth/provisioning.py:30-35`
-  (`tenant_id == sub`), `extensions/auth/principal.py:87-92`
+  `agents_memory/platform/auth/provisioning.py:30-35`
+  (`tenant_id == sub`), `agents_memory/auth/principal.py:87-92`
   (`principal_from_claims` sets `tenant_id == user_id == sub`), and
-  `extensions/platform/app.py:343-353` (`/provision-key` mints keys
+  `agents_memory/platform/app.py:343-353` (`/provision-key` mints keys
   with `tenant == user == sub`). "Shared memory" in the git history means *one account used
   across hosts*, never *many accounts in one memory space*.
 - **No membership or ACL layer.** A case-insensitive grep for `team|group|shared|membership`
-  across `extensions/` finds only incidental words ("shared helper", test fixtures) — no
+  across `agents_memory/` finds only incidental words ("shared helper", test fixtures) — no
   table, no service, no check.
 - **The seam is structurally capable, though.** `Scope` is plain strings, and
   `principal_from_identity` already preserves `tenant != user`
-  (`extensions/auth/principal.py:95-113`: `user_id = str(identity.user)`), so a membership
+  (`agents_memory/auth/principal.py:95-113`: `user_id = str(identity.user)`), so a membership
   layer could ride the existing vocabulary without a schema revolution.
 - **The substrate exists in vendored RAGFlow — unwired.** v0.27.2 ships a native team model:
   `UserTenantRole` + `TenantPermission.ME/TEAM` (`ragflow/api/db/__init__.py:22-32`), team
@@ -88,7 +88,7 @@ service" means the event-sourced memory layer in `extensions/memory/`.
   (`ragflow/api/db/services/knowledgebase_service.py:118-128`), and a native Memory API —
   12 routes (`ragflow/api/apps/restful_apis/memory_api.py:30-331`) with me/team access
   checks (`ragflow/api/apps/services/memory_api_service.py:51-61`, `_joined_tenant_ids` +
-  `TenantPermission.TEAM`). Nothing under `extensions/` calls any of it; the native
+  `TenantPermission.TEAM`). Nothing under `agents_memory/` calls any of it; the native
   account seam and RAGFlow's `user_tenant` world never meet.
 
 ### 3. Files as first-class information carriers: partial
@@ -102,13 +102,14 @@ service" means the event-sourced memory layer in `extensions/memory/`.
   (`:105-146`).
 - **Best-effort write-through into RAGFlow.** `RagflowIndex.upsert_memory` stores each
   memory event as a small text document in a per-tenant dataset
-  (`extensions/memory/ragflow_index.py:320-418`), keyed by `event_id` with a
+  (`agents_memory/memory/ragflow_index.py:320-418`), keyed by `event_id` with a
   `wedge_tenant` metadata filter enforced on search (`:224-279`). It is fake-tested (stub
-  index in `extensions/memory/test_ragflow_write_through.py`) and live-gated: with no
-  `RAGFLOW_API_KEY` the index degrades to a no-op (`ragflow_index.py:81`).
+  index in `agents_memory/memory/test_ragflow_write_through.py`) and live-gated: with no
+  `RAGFLOW_API_KEY` the index degrades to a no-op (`ragflow_index.py:81`). Copies that fail
+  are retried from the `index_outbox` table (`agents_memory/memory/index_outbox.py`).
 - **Corpus retrieval proxy.** `search_corpus` proxies to RAGFlow's
   `/api/v1/retrieval` with a stable mock fallback when unconfigured
-  (`extensions/memory/server.py:704-771`).
+  (`agents_memory/memory/server.py:704-771`).
 
 **Missing:**
 
@@ -140,7 +141,7 @@ service" means the event-sourced memory layer in `extensions/memory/`.
 **Real:**
 
 - **`recall_investigation` is a genuine compression.** `select_salient`
-  (`extensions/memory/recall.py:307-440`) deterministically folds scoped projection rows
+  (`agents_memory/memory/recall.py:307-440`) deterministically folds scoped projection rows
   into four distinct axes — `what_matters_now` (ranked, top-7 via `DEFAULT_TOP_N = 7`,
   `recall.py:49`), `decided`, `still_open` (evidence gaps), and `why` (real citations, max
   4 per claim via `_MAX_CITES_PER_CLAIM = 4`, `recall.py:52`, each claim attached to its
@@ -160,7 +161,7 @@ service" means the event-sourced memory layer in `extensions/memory/`.
   chat does truncate (`rag/prompts/generator.py:69-137`, `message_fit_in`), and a Go
   session-compaction middleware ships in the harness
   (`ragflow/internal/harness/core/middlewares/summarization/`), but neither is wired into
-  `extensions/`. RAPTOR index-time summarization is real
+  `agents_memory/`. RAPTOR index-time summarization is real
   (`ragflow/rag/svr/task_executor.py:1504`) but blocked by the embedding bug above.
 
 ### Gaps at a glance

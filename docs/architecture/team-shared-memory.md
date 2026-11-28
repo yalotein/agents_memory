@@ -53,8 +53,8 @@ Every memory and document call runs in exactly one workspace. There are two ways
 
 1. **A personal key plus `workspace_id`.** Pass the team id as `workspace_id`. Leave it out,
    or pass `"personal"`, to use the personal workspace. The CLI fills it from `--workspace`,
-   then `$AM_WORKSPACE`, then the profile; the Skill's fallback CLI uses
-   `AGENTS_MEMORY_WORKSPACE_ID`.
+   then `$AGENTS_MEMORY_WORKSPACE_ID`, then the profile; the Skill's fallback CLI reads the
+   same variable.
 2. **A pinned key.** The key itself selects its team. It cannot select any other workspace.
 
 The default is always the personal workspace, so a team write is always a deliberate choice.
@@ -72,8 +72,8 @@ Pinned keys work on the MCP tools (stdio and streamable HTTP at `/am/v1/mcp/`), 
 at `/am/v1/tools`, `/am/v1/agent/messages` and `/am/v1/a2a/*`. Blocking them from the
 management routes stops a pinned key from minting a new key for itself.
 
-The HTTP front door (`extensions/platform/auth/live_principal.py`) and the MCP guard both
-call the same `KeyResolver` (`extensions/memory/server_auth.py`), so the checks are identical
+The HTTP front door (`agents_memory/platform/auth/live_principal.py`) and the MCP guard both
+call the same `KeyResolver` (`agents_memory/memory/server_auth.py`), so the checks are identical
 on every surface. `POST /am/v1/agent/messages` resolves `workspace_id` with
 `live_principal.resolve_workspace_for`, the same rule as the MCP tools.
 
@@ -128,9 +128,10 @@ transaction as the row lookup, so a role change during the request cannot be use
 override is recorded under its own event verb, `memory_forgotten_owner_override` or
 `claim_content_redacted_owner_override`, which only the repository writes.
 
-Callers cannot fake that audit trail. The server drops the reserved tag keys
-`owner_override`, `actor_sub` and anything starting with `am_` from caller tags before they
-reach the append-only event log (`_sanitize_tags` in `server_auth.py`).
+Callers cannot fake that audit trail. Caller tags never enter the event log, and the server
+also drops the reserved tag keys `owner_override`, `actor_sub` and anything starting with
+`am_` from caller tags before they are stored on a note (`_sanitize_tags` in `server_auth.py`),
+so that no member's tag reads as the server's own signal.
 
 Both `forget` and `redact_quote` also delete the matching copy from the RAGFlow search index,
 and report the result as `index_purged` or `index_warning`. Once a quote is redacted, every
@@ -178,6 +179,9 @@ The operator guide is [Accounts](../usage/accounts.md#team-membership).
 - An invite (`team_invites`) grants nothing until the invitee accepts it. Invites expire after
   14 days, and an expired invite behaves as a missing one. Invites exist in the HTTP API, the
   CLI and the Workbench.
+- The owner's invite list carries each invitee's `email`, and a user's own invites carry the
+  inviter's `invited_by_email`, both read from the account row (`null` when it has none). Only
+  whoever may read the list reads them.
 
 ## Isolation enforcement
 
@@ -201,7 +205,7 @@ handled by the application), and the RAGFlow corpus (kept apart by per-workspace
 tenants). The main controls stay the repository read predicate (`_read_filter`), the
 `KeyResolver` membership check on every request, and the route-coverage gate.
 
-**How the context is set.** Every connection path calls `extensions/memory/rls.py`
+**How the context is set.** Every connection path calls `agents_memory/memory/rls.py`
 (`connect`, `context`, `set_context`), which runs `agents_memory.am_set_context(tenant, user)`
 inside the transaction. The settings `am.tenant` and `am.user` are transaction-local: after a
 commit the next statement has no context, and every policy fails closed. While RLS is active,
@@ -227,7 +231,7 @@ is a code defect: it surfaces as `500 INTERNAL_ERROR` with SQLSTATE `42501` in t
 kill switch (the hand-run 0019 rollback) and the rollout order are in the
 [row-level security runbook](../usage/row-level-security.md), and
 `scripts/ci/run_memory_gates.sh` rehearses the round trip. Tests:
-`extensions/memory/test_rls_isolation.py` and `extensions/memory/test_rls_catalog.py`.
+`agents_memory/memory/test_rls_isolation.py` and `agents_memory/memory/test_rls_catalog.py`.
 
 ## Retrieved content is untrusted
 
@@ -311,7 +315,7 @@ Several tools never build a memory scope (the document tools and `search_memory`
 CLI and HTTP routes build scopes in their own places. A membership check placed only in scope
 construction would miss them. `KeyResolver.resolve` and `KeyResolver.resolve_workspace` are
 the one place every surface passes through, so the check lives there. The scope builder
-(`scope_for` in `extensions/memory/scopes.py`) stays a pure function with no database access,
+(`scope_for` in `agents_memory/memory/scopes.py`) stays a pure function with no database access,
 so it cannot drift out of sync with the check.
 
 For a team key, `principal_from_identity` makes the member the accountable principal
@@ -325,7 +329,7 @@ For a team key, `principal_from_identity` makes the member the accountable princ
   memory, it gets its own `sk_am_` key, personal or pinned to a team, minted and revocable like
   any other key. It never gets direct database access or a shared fleet-wide key.
 - **One MCP server can hold several keys.** `AGENTS_MEMORY_KEYRING` names a file of key aliases
-  and `AGENTS_MEMORY_KEY_ALIAS` picks one (`extensions/memory/keyring.py`). This is a
+  and `AGENTS_MEMORY_KEY_ALIAS` picks one (`agents_memory/memory/keyring.py`). This is a
   convenience for one operator, not a boundary between tenants: any local stdio caller can use
   every alias.
 - **Retention is per team and owner-only.** An owner sets memory and document retention in
@@ -339,19 +343,19 @@ For a team key, `principal_from_identity` makes the member the accountable princ
 
 | Piece | Location |
 |---|---|
-| Teams, memberships, last-owner guard | `extensions/memory/teams.py` |
-| Leave, archive and delete | `extensions/memory/team_lifecycle.py` |
-| Invites | `extensions/memory/team_invites.py` |
-| Key minting, key limit, list and revoke | `extensions/memory/keymint.py` |
-| Key and membership check, workspace selection | `KeyResolver` in `extensions/memory/server_auth.py` |
-| HTTP bearer check | `extensions/platform/auth/live_principal.py` |
-| Key to principal mapping | `principal_from_identity` in `extensions/auth/principal.py` |
-| Scope builder | `scope_for` in `extensions/memory/scopes.py` |
-| Shared read filter, event group id | `_read_filter` and `Scope.event_group_id` in `extensions/memory/repo_models.py` |
-| Owner override | `extensions/memory/repo_memories.py` (forget), `extensions/memory/repo_redact.py` (redact) |
-| Team HTTP routes | `extensions/platform/app_routes_teams.py`, `app_routes_invites.py`, `app_routes_keys.py` |
-| Per-workspace RAGFlow tenants | `extensions/memory/ragflow_tenants.py`, `RagflowIndex.for_scope` in `extensions/memory/ragflow_index.py` |
-| Row-level security | `extensions/memory/rls.py`, migrations `0018_rls_prepare.sql` and `0019_rls_enable.sql` |
+| Teams, memberships, last-owner guard | `agents_memory/memory/teams.py` |
+| Leave, archive and delete | `agents_memory/memory/team_lifecycle.py` |
+| Invites | `agents_memory/memory/team_invites.py` |
+| Key minting, key limit, list and revoke | `agents_memory/memory/keymint.py` |
+| Key and membership check, workspace selection | `KeyResolver` in `agents_memory/memory/server_auth.py` |
+| HTTP bearer check | `agents_memory/platform/auth/live_principal.py` |
+| Key to principal mapping | `principal_from_identity` in `agents_memory/auth/principal.py` |
+| Scope builder | `scope_for` in `agents_memory/memory/scopes.py` |
+| Shared read filter, event group id | `_read_filter` and `Scope.event_group_id` in `agents_memory/memory/repo_models.py` |
+| Owner override | `agents_memory/memory/repo_memories_forget.py` (forget), `agents_memory/memory/repo_redact.py` (redact) |
+| Team HTTP routes | `agents_memory/platform/app_routes_teams.py`, `app_routes_invites.py`, `app_routes_keys.py` |
+| Per-workspace RAGFlow tenants | `agents_memory/memory/ragflow_tenants.py`, `RagflowIndex.for_scope` in `agents_memory/memory/ragflow_index.py` |
+| Row-level security | `agents_memory/memory/rls.py`, migrations `0018_rls_prepare.sql` and `0019_rls_enable.sql` |
 
 ### Schema
 

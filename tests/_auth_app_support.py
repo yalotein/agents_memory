@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import sqlalchemy as sa
 
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from agents_memory.memory._dsn import APP_DSN_ENV, resolve_dsn
 
 # The sk_am_ auth tests exercise the REAL Postgres api_keys store (minted rows
 # are deleted in fixture teardown). Skip cleanly when no DSN is configured.
@@ -34,13 +34,25 @@ class _EmptyRetentionIndex:
 
 def _cleanup_retention_api_fixture(engine: sa.Engine, team: str, users: list[str]) -> None:
     with engine.begin() as conn:
-        conn.execute(sa.text("DELETE FROM agents_memory.investigation_events WHERE tenant=:t"), {"t": team})
-        conn.execute(sa.text("DELETE FROM agents_memory.team_policies WHERE tenant=:t"), {"t": team})
-        conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = ANY(:users)"), {"users": users})
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.investigation_events WHERE tenant=:t"), {"t": team}
+        )
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.team_policies WHERE tenant=:t"), {"t": team}
+        )
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = ANY(:users)"),
+            {"users": users},
+        )
         conn.execute(sa.text("DELETE FROM agents_memory.memberships WHERE tenant=:t"), {"t": team})
         conn.execute(sa.text("DELETE FROM agents_memory.teams WHERE tenant=:t"), {"t": team})
-        conn.execute(sa.text("DELETE FROM agents_memory.membership_events WHERE tenant=:t"), {"t": team})
-        conn.execute(sa.text("DELETE FROM agents_memory.accounts WHERE user_id = ANY(:users)"), {"users": users})
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.membership_events WHERE tenant=:t"), {"t": team}
+        )
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.accounts WHERE user_id = ANY(:users)"),
+            {"users": users},
+        )
 
 
 def _mint(*, sub: str = "user-123") -> str:
@@ -50,13 +62,17 @@ def _mint(*, sub: str = "user-123") -> str:
 
 def _fake_session(credential: str) -> tuple:
     """``live_principal._resolve_session`` without Postgres: ``ams_tok-<sub>`` is ``sub``."""
-    from extensions.auth.principal import principal_from_account
-    from extensions.platform.auth import live_principal
+    from agents_memory.auth.principal import principal_from_account
+    from agents_memory.platform.auth import live_principal
 
     if not credential.startswith("ams_tok-"):
         raise live_principal._unauthorized("session")
     sub = credential.removeprefix("ams_tok-")
-    return principal_from_account(sub), {"sub": sub, "email": "user@example.com", "am_session": True}
+    return principal_from_account(sub), {
+        "sub": sub,
+        "email": "user@example.com",
+        "am_session": True,
+    }
 
 
 class _FakeRepo:

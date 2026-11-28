@@ -33,19 +33,38 @@ def _setup(ctx: Ctx, env: Mapping[str, str], platform: str) -> tuple[dict[str, s
         ctx.registry.add_user(user)
     keys = {}
     for label, user in users.items():
-        body = personas._ok(f"keys create {label}", surfaces.cli(
-            ctx, env, None, None, "--profile", "local", "--as", user, "keys", "create", "--label", "acc-inv"))
+        body = personas._ok(
+            f"keys create {label}",
+            surfaces.cli(
+                ctx,
+                env,
+                None,
+                None,
+                "--profile",
+                "local",
+                "--as",
+                user,
+                "keys",
+                "create",
+                "--label",
+                "acc-inv",
+            ),
+        )
         keys[label] = personas._secret(ctx, body["api_key"])
     idem, owner = f"acc-{ctx.nonce}-investigations", users["owner"]
     team = f"team_{uuid.uuid5(uuid.NAMESPACE_URL, f'{owner}:{idem}').hex}"
     ctx.registry.add_team(team)
-    resp = kit.http(ctx, "POST", f"{platform}/am/v1/teams", bearer=keys["owner"],
-                    json={"name": f"acc inv {ctx.nonce}"}, headers={"Idempotency-Key": idem})
+    resp = kit.http(
+        ctx,
+        "POST",
+        f"{platform}/am/v1/teams",
+        bearer=keys["owner"],
+        json={"name": f"acc inv {ctx.nonce}"},
+        headers={"Idempotency-Key": idem},
+    )
     if personas._ok("create team", surfaces.from_response(resp), 201).get("team_id") != team:
         raise personas.SetupFailed("create team: unexpected team id")
-    resp = kit.http(ctx, "POST", f"{platform}/am/v1/teams/{team}/members", bearer=keys["owner"],
-                    json={"user_id": users["member"]})
-    personas._ok("add member", surfaces.from_response(resp), 201)
+    personas.add_member(ctx, platform, team, keys["owner"], users["member"], keys["member"])
     return keys, team
 
 
@@ -56,16 +75,34 @@ def _facts(answer: Mapping) -> dict:
 def _replayed(ctx: Ctx, row: str, call: Callable[[], dict], id_field: str) -> None:
     first, again = call(), call()
     ids = [a["body"].get(id_field) for a in (first, again)]
-    ok = all(a["code"] is None and a["status"] in (None, 200) and a["exit"] in (None, 0) for a in (first, again))
-    check(ctx, f"investigations.{row}.replay", ok and bool(ids[0]) and ids[0] == ids[1], **_facts(again))
+    ok = all(
+        a["code"] is None and a["status"] in (None, 200) and a["exit"] in (None, 0)
+        for a in (first, again)
+    )
+    check(
+        ctx,
+        f"investigations.{row}.replay",
+        ok and bool(ids[0]) and ids[0] == ids[1],
+        **_facts(again),
+    )
 
 
-def _narrate_once(ctx: Ctx, env: Mapping[str, str], key: str, args: Mapping, model: str) -> dict | None:
+def _narrate_once(
+    ctx: Ctx, env: Mapping[str, str], key: str, args: Mapping, model: str
+) -> dict | None:
     """One stdio ``recall_investigation`` with a real model; ``None`` when the budget refuses the call."""
     if not ctx.budget.reserve(1):
         return None
-    child = stack.child_env("stdio", {"AGENTS_MEMORY_RECALL_MODEL": model, "AGENTS_MEMORY_API_KEY": key,
-                                      "PYTHONPATH": str(kit.ROOT)}, base=env, llm=True)
+    child = stack.child_env(
+        "stdio",
+        {
+            "AGENTS_MEMORY_RECALL_MODEL": model,
+            "AGENTS_MEMORY_API_KEY": key,
+            "PYTHONPATH": str(kit.ROOT),
+        },
+        base=env,
+        llm=True,
+    )
     try:
         with (ctx.run_dir / "stdio.log").open("a") as errlog:  # scanned by the redaction pass
             return asyncio.run(surfaces._stdio_call(child, "recall_investigation", args, errlog))
@@ -92,8 +129,13 @@ def _narrative(ctx: Ctx, env: Mapping[str, str], key: str, args: Mapping) -> Non
         summary = bool(body.get("what_matters_now"))
         if not summary or "NARRATIVE_FALLBACK" not in codes:
             break
-    check(ctx, "investigations.narrative", summary and "NARRATIVE_FALLBACK" not in codes,
-          warnings=len(codes), retries=attempt)
+    check(
+        ctx,
+        "investigations.narrative",
+        summary and "NARRATIVE_FALLBACK" not in codes,
+        warnings=len(codes),
+        retries=attempt,
+    )
 
 
 def run(ctx: Ctx, env: Mapping[str, str], urls: Mapping[str, str]) -> dict:
@@ -102,41 +144,126 @@ def run(ctx: Ctx, env: Mapping[str, str], urls: Mapping[str, str]) -> dict:
     owner, member = keys["owner"], keys["member"]
     k = f"acc-{ctx.nonce}"
     summary = f"Acceptance finding {ctx.nonce}: readers were blinded."
-    start_args = {"title": f"acc inv {ctx.nonce}", "workspace_id": team, "idempotency_key": f"{k}-start"}
+    start_args = {
+        "title": f"acc inv {ctx.nonce}",
+        "workspace_id": team,
+        "idempotency_key": f"{k}-start",
+    }
 
     started = surfaces.rpc(ctx, platform, owner, "start_investigation", start_args)
     inv = personas._ok("start investigation", started, 200)["investigation_id"]
-    again = surfaces.rpc(ctx, platform, owner, "start_investigation", {**start_args, "investigation_id": inv})
-    check(ctx, "investigations.rpc.start.replay", again["status"] == 200
-          and again["body"].get("event_id") == started["body"].get("event_id"), **_facts(again))
+    again = surfaces.rpc(
+        ctx, platform, owner, "start_investigation", {**start_args, "investigation_id": inv}
+    )
+    check(
+        ctx,
+        "investigations.rpc.start.replay",
+        again["status"] == 200 and again["body"].get("event_id") == started["body"].get("event_id"),
+        **_facts(again),
+    )
 
-    finding = {"investigation_id": inv, "summary": summary, "workspace_id": team, "idempotency_key": f"{k}-finding"}
-    _replayed(ctx, "mcp_remote.record_finding",
-              lambda: surfaces.mcp_remote(ctx, platform, owner, "record_finding", finding), "event_id")
-    _replayed(ctx, "cli.record_ruled_out", lambda: surfaces.cli(
-        ctx, env, platform, owner, "--profile", "default", "--workspace", team, "ruled-out", "add", inv,
-        "--direction", "plate reader drift", "--reason", "calibrated daily", "--idempotency-key", f"{k}-ruled"),
-        "event_id")
-    _replayed(ctx, "skill.record_claim_provenance", lambda: surfaces.skill(
-        ctx, env, owner, "record-claim-provenance", "--investigation-id", inv, "--workspace-id", team,
-        "--claim", "readers were blinded", "--source-ref", f"acc-{ctx.nonce}-protocol.pdf",
-        "--quote", "scored blind by two readers", "--stance", "support", "--idempotency-key", f"{k}-prov"),
-        "provenance_id")
+    finding = {
+        "investigation_id": inv,
+        "summary": summary,
+        "workspace_id": team,
+        "idempotency_key": f"{k}-finding",
+    }
+    _replayed(
+        ctx,
+        "mcp_remote.record_finding",
+        lambda: surfaces.mcp_remote(ctx, platform, owner, "record_finding", finding),
+        "event_id",
+    )
+    _replayed(
+        ctx,
+        "cli.record_ruled_out",
+        lambda: surfaces.cli(
+            ctx,
+            env,
+            platform,
+            owner,
+            "--profile",
+            "default",
+            "--workspace",
+            team,
+            "ruled-out",
+            "add",
+            inv,
+            "--direction",
+            "plate reader drift",
+            "--reason",
+            "calibrated daily",
+            "--idempotency-key",
+            f"{k}-ruled",
+        ),
+        "event_id",
+    )
+    _replayed(
+        ctx,
+        "skill.record_claim_provenance",
+        lambda: surfaces.skill(
+            ctx,
+            env,
+            owner,
+            "record-claim-provenance",
+            "--investigation-id",
+            inv,
+            "--workspace-id",
+            team,
+            "--claim",
+            "readers were blinded",
+            "--source-ref",
+            f"acc-{ctx.nonce}-protocol.pdf",
+            "--quote",
+            "scored blind by two readers",
+            "--stance",
+            "support",
+            "--idempotency-key",
+            f"{k}-prov",
+        ),
+        "provenance_id",
+    )
 
-    reused = surfaces.skill(ctx, env, owner, "record-finding", "--investigation-id", inv, "--workspace-id", team,
-                            "--summary", summary + " (changed)", "--idempotency-key", f"{k}-finding")
-    check(ctx, "investigations.skill.key_reuse", reused["exit"] == CLI_EXIT_CONFLICT and reused["code"] == "CONFLICT",
-          **_facts(reused))
-    clash = surfaces.rpc(ctx, platform, owner, "record_finding", {**finding, "summary": summary + " (changed)"})
+    reused = surfaces.skill(
+        ctx,
+        env,
+        owner,
+        "record-finding",
+        "--investigation-id",
+        inv,
+        "--workspace-id",
+        team,
+        "--summary",
+        summary + " (changed)",
+        "--idempotency-key",
+        f"{k}-finding",
+    )
+    check(
+        ctx,
+        "investigations.skill.key_reuse",
+        reused["exit"] == CLI_EXIT_CONFLICT and reused["code"] == "CONFLICT",
+        **_facts(reused),
+    )
+    clash = surfaces.rpc(
+        ctx, platform, owner, "record_finding", {**finding, "summary": summary + " (changed)"}
+    )
     obj = ((clash["body"].get("error") or {}).get("details") or {}).get("object")
-    check(ctx, "investigations.rpc.key_reuse",
-          not envelope_problems(clash["status"], clash["body"], code="CONFLICT", status_expected=409)
-          and obj == "idempotency_key", **_facts(clash))
+    check(
+        ctx,
+        "investigations.rpc.key_reuse",
+        not envelope_problems(clash["status"], clash["body"], code="CONFLICT", status_expected=409)
+        and obj == "idempotency_key",
+        **_facts(clash),
+    )
 
     recall_args = {"investigation_id": inv, "workspace_id": team}
     read = surfaces.rpc(ctx, platform, member, "recall_investigation", recall_args)
-    check(ctx, "investigations.member.recall", read["status"] == 200 and summary in json.dumps(read["body"]),
-          **_facts(read))
+    check(
+        ctx,
+        "investigations.member.recall",
+        read["status"] == 200 and summary in json.dumps(read["body"]),
+        **_facts(read),
+    )
 
     _narrative(ctx, env, owner, recall_args)
     return {"team_id": team, "investigation_id": inv}

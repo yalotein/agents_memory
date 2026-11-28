@@ -12,8 +12,8 @@ All settings and passwords live in one git-ignored file, `secrets.env`. See the
 | File | What it does |
 | --- | --- |
 | [platform_deploy.py](platform_deploy.py) | Sets up and runs the platform (API, database and Workbench) without overwriting existing secrets. Actions: `init`, `check`, `up`, `status`, `down`, `retention`, `ragflow-env`, `create-user`. It does not cover full RAGFlow acceptance; see the [deployment guide](../docs/usage/platform-deployment.md). |
-| [provision_postgres.py](provision_postgres.py) | Creates the agents-memory database, roles and schema on an existing Postgres. A wrapper around `extensions/memory/provision.py`. |
-| [start_all.sh](start_all.sh) | Starts the platform API on port `8009` without Docker. It checks whether the optional RAGFlow backend is up, activates the conda environment, starts the app in the background with a pidfile, and reports success only after the health check passes. |
+| [provision_postgres.py](provision_postgres.py) | Creates the agents-memory database, roles and schema on an existing Postgres. A wrapper around `agents_memory/memory/provision.py`. |
+| [start_all.sh](start_all.sh) | Starts the platform API on port `8009` without Docker. It checks whether the optional RAGFlow backend is up, starts the app with `PY` (default `.venv/bin/python`) in the background with a pidfile, and reports success only after the health check passes. |
 | [stop_all.sh](stop_all.sh) | Stops only what `start_all.sh` started (pidfile first, exact command-line match as fallback). With `--with-ragflow` it also tears down the RAGFlow compose stack. |
 | [restart_ragflow.sh](restart_ragflow.sh) | Restarts a RAGFlow API and task executor that run without Docker, with the current secrets, then waits until `/v1/system/healthz` answers 200. Prints `OK` or `FAIL`. |
 | [render_ragflow_conf.py](render_ragflow_conf.py) | Writes `ragflow/conf/local.service_conf.yaml` from the secrets in the environment. It writes whole top-level sections, because RAGFlow merges its config only one level deep, and never prints secret values. `secrets.sh` runs it for you. |
@@ -46,6 +46,7 @@ The `test_*` files here are manual checks against live services, not pytest test
 | [gate_local.sh](gate_local.sh) | The local release gate: `bash scripts/gate_local.sh [--fast] [--no-db] [--only STEP]`. It runs every step even if an earlier one fails, and ends with a summary block. |
 | [acceptance/](acceptance/run.sh) | The live acceptance suite, the test that decides whether a release is ready: `bash scripts/acceptance/run.sh` (see [usage](../docs/usage/acceptance.md)). |
 | [ci/](ci/) | Gate and harness helpers (invoked from `scripts/gate_local.sh` or run by hand). |
+| [hooks/pre-push](hooks/pre-push) | Runs the fast gate before each push and refuses the push on failure. Enable with `git config core.hooksPath scripts/hooks`. |
 
 ## Secrets
 

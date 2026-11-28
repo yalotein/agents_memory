@@ -28,7 +28,12 @@ from cryptography.hazmat.primitives.asymmetric import padding
 from scripts.acceptance.kit import ROOT
 
 SECRETS = ROOT / "secrets.env"
-PROVIDER, INSTANCE, TOKEN_NAME, NICKNAME = "Tongyi-Qianwen", "dashscope", "agents-memory", "agents-memory"
+PROVIDER, INSTANCE, TOKEN_NAME, NICKNAME = (
+    "Tongyi-Qianwen",
+    "dashscope",
+    "agents-memory",
+    "agents-memory",
+)
 EMBED_INPUTS = ("DASHSCOPE_API_KEY", "DASHSCOPE_BASE_URL", "DASHSCOPE_EMBED_MODEL")
 
 
@@ -39,7 +44,9 @@ class _Fail(Exception):
 def password_payload(password: str, public_key_pem: str) -> str:
     """b64(RSA_PKCS1v15(b64(password))), the transport RAGFlow's ``decrypt`` expects."""
     key = serialization.load_pem_public_key(public_key_pem.encode())
-    return base64.b64encode(key.encrypt(base64.b64encode(password.encode()), padding.PKCS1v15())).decode()
+    return base64.b64encode(
+        key.encrypt(base64.b64encode(password.encode()), padding.PKCS1v15())
+    ).decode()
 
 
 def otp_verified_key(email: str) -> str:
@@ -97,10 +104,12 @@ def _embedding_set(http: httpx.Client, auth: dict) -> bool:
 
 
 def _redis(env: Mapping[str, str]) -> redis.Redis:
-    return redis.Redis(host=env.get("RAGFLOW_REDIS_HOST") or "127.0.0.1",
-                       port=int(env.get("RAGFLOW_REDIS_PORT") or 6379),
-                       db=int(env.get("RAGFLOW_REDIS_DB") or 1),
-                       password=env.get("RAGFLOW_REDIS_PASSWORD") or env.get("REDIS_PASSWORD") or None)
+    return redis.Redis(
+        host=env.get("RAGFLOW_REDIS_HOST") or "127.0.0.1",
+        port=int(env.get("RAGFLOW_REDIS_PORT") or 6379),
+        db=int(env.get("RAGFLOW_REDIS_DB") or 1),
+        password=env.get("RAGFLOW_REDIS_PASSWORD") or env.get("REDIS_PASSWORD") or None,
+    )
 
 
 def _mint(http: httpx.Client, env: Mapping[str, str]) -> str:
@@ -114,18 +123,28 @@ def _mint(http: httpx.Client, env: Mapping[str, str]) -> str:
     except redis.RedisError as exc:
         raise _Fail("redis_unavailable") from exc
     try:
-        reg = http.post("/users", json={"nickname": NICKNAME, "email": email,
-                                        "password": password_payload(password, pem)}).json()
+        reg = http.post(
+            "/users",
+            json={
+                "nickname": NICKNAME,
+                "email": email,
+                "password": password_payload(password, pem),
+            },
+        ).json()
         message = str(reg.get("message") or "")
         if reg.get("code") != 0 and "registration is disabled" in message:
             raise _Fail("registration_disabled")
         if reg.get("code") != 0 and "Unable to create account" not in message:
             raise _Fail("register_failed")
-        login = http.post("/auth/login", json={"email": email, "password": password_payload(password, pem)})
+        login = http.post(
+            "/auth/login", json={"email": email, "password": password_payload(password, pem)}
+        )
         jwt = login.headers.get("Authorization", "")
         if _code(login) != 0 or not jwt:
             raise _Fail("login_failed")
-        token = http.post("/system/tokens", params={"name": TOKEN_NAME}, headers={"Authorization": jwt}).json()
+        token = http.post(
+            "/system/tokens", params={"name": TOKEN_NAME}, headers={"Authorization": jwt}
+        ).json()
         value = (token.get("data") or {}).get("token") if token.get("code") == 0 else None
         if not value:
             raise _Fail("token_failed")
@@ -138,18 +157,36 @@ def _repair_embedding(http: httpx.Client, auth: dict, env: Mapping[str, str], ou
     if [n for n in EMBED_INPUTS if not env.get(n)]:
         raise _Fail("embedding_inputs_missing")
     model = env["DASHSCOPE_EMBED_MODEL"]
-    http.put("/providers", json={"provider_name": PROVIDER}, headers=auth)  # "already exists" is fine
+    http.put(
+        "/providers", json={"provider_name": PROVIDER}, headers=auth
+    )  # "already exists" is fine
     listed = http.get(f"/providers/{PROVIDER}/instances", headers=auth).json()
     if INSTANCE not in {i.get("instance_name") for i in (listed.get("data") or [])}:
-        added = http.post(f"/providers/{PROVIDER}/instances", headers=auth, json={
-            "instance_name": INSTANCE, "api_key": env["DASHSCOPE_API_KEY"],
-            "base_url": env["DASHSCOPE_BASE_URL"],
-            "model_info": [{"model_name": model, "model_type": ["embedding"], "max_tokens": 8192}]})
+        added = http.post(
+            f"/providers/{PROVIDER}/instances",
+            headers=auth,
+            json={
+                "instance_name": INSTANCE,
+                "api_key": env["DASHSCOPE_API_KEY"],
+                "base_url": env["DASHSCOPE_BASE_URL"],
+                "model_info": [
+                    {"model_name": model, "model_type": ["embedding"], "max_tokens": 8192}
+                ],
+            },
+        )
         if _code(added) != 0:
             raise _Fail("provider_failed")
         out["provider_added"] = True
-    patched = http.patch("/models/default", headers=auth, json={
-        "model_type": "embedding", "model_provider": PROVIDER, "model_instance": INSTANCE, "model_name": model})
+    patched = http.patch(
+        "/models/default",
+        headers=auth,
+        json={
+            "model_type": "embedding",
+            "model_provider": PROVIDER,
+            "model_instance": INSTANCE,
+            "model_name": model,
+        },
+    )
     if _code(patched) != 0:
         raise _Fail("embedding_failed")
     out["embedding_set"] = True
@@ -167,7 +204,9 @@ def bootstrap(env: Mapping[str, str], *, secrets_path: Path | None = None) -> di
             if not key:
                 if secrets_path is None:
                     raise _Fail("no_key")
-                _slot(secrets_path, "RAGFLOW_API_KEY")  # refuse before minting a token we cannot store
+                _slot(
+                    secrets_path, "RAGFLOW_API_KEY"
+                )  # refuse before minting a token we cannot store
                 key = _mint(http, env)
                 out["token_created"] = True
                 write_secret(secrets_path, "RAGFLOW_API_KEY", key)
@@ -177,10 +216,17 @@ def bootstrap(env: Mapping[str, str], *, secrets_path: Path | None = None) -> di
                     raise _Fail("embedding_unset")
                 _repair_embedding(http, auth, env, out)
     except _Fail as exc:
-        return {"ready": False, "reason": exc.args[0], **{k: v for k, v in out.items() if k != "ready"}}
+        return {
+            "ready": False,
+            "reason": exc.args[0],
+            **{k: v for k, v in out.items() if k != "ready"},
+        }
     except (httpx.HTTPError, ValueError, KeyError, AttributeError) as exc:
-        return {"ready": False, "reason": f"error:{type(exc).__name__}",
-                **{k: v for k, v in out.items() if k != "ready"}}
+        return {
+            "ready": False,
+            "reason": f"error:{type(exc).__name__}",
+            **{k: v for k, v in out.items() if k != "ready"},
+        }
     out["ready"] = True
     return out
 
@@ -189,16 +235,22 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) ->
     parser = argparse.ArgumentParser(prog="ragflow_bootstrap", description=__doc__.splitlines()[0])
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true", help="read-only readiness check")
-    mode.add_argument("--write-secrets", action="store_true", help="mint once into secrets.env, repair embedding")
+    mode.add_argument(
+        "--write-secrets", action="store_true", help="mint once into secrets.env, repair embedding"
+    )
     args = parser.parse_args(argv)
     if env is None:
         from scripts.acceptance.stack import read_secrets
 
         env = {**read_secrets(SECRETS), **{k: v for k, v in os.environ.items() if v}}
     if not env.get("RAGFLOW_API_KEY"):
-        missing = [n for n in ("AM_RAGFLOW_SERVICE_EMAIL", "AM_RAGFLOW_SERVICE_PASSWORD") if not env.get(n)]
+        missing = [
+            n for n in ("AM_RAGFLOW_SERVICE_EMAIL", "AM_RAGFLOW_SERVICE_PASSWORD") if not env.get(n)
+        ]
         if missing:
-            print(f"missing input: {', '.join(missing)} (RAGFLOW_API_KEY is unset)", file=sys.stderr)
+            print(
+                f"missing input: {', '.join(missing)} (RAGFLOW_API_KEY is unset)", file=sys.stderr
+            )
             return 2
     out = bootstrap(env, secrets_path=None if args.check else SECRETS)
     print(json.dumps(out))

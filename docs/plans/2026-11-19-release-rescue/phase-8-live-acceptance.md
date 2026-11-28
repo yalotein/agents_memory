@@ -167,71 +167,165 @@ import json, os, socket, stat
 import pytest
 from scripts.acceptance import kit, main, stack
 
+
 def test_budget_hard_calls_soft_tokens_and_missing_usage():
     b = kit.Budget(max_model_calls=4, max_tokens=10_000)
     assert b.reserve(calls=4) is True
-    b.charge({"model_calls": 3, "prompt_tokens": 5_000, "completion_tokens": 900}, held=4, missing_tokens=0)
+    b.charge(
+        {"model_calls": 3, "prompt_tokens": 5_000, "completion_tokens": 900},
+        held=4,
+        missing_tokens=0,
+    )
     assert b.used == {"model_calls": 3, "tokens": 5_900}
     assert b.reserve(calls=4) is False and b.reserve(calls=1) is True
-    b.charge({"model_calls": 1}, held=1, missing_tokens=4_200)          # timeout: no token fields
+    b.charge({"model_calls": 1}, held=1, missing_tokens=4_200)  # timeout: no token fields
     assert b.used["tokens"] == 10_100 and b.exhausted
 
+
 def test_envelope_problems_require_contract_shape():
-    good = {"error": {"code": "WORKSPACE_NOT_AVAILABLE", "message": "x", "message_zh": "此凭据无法访问该空间。",
-                      "request_id": "r1", "details": {}}}
-    assert kit.envelope_problems(404, good, code="WORKSPACE_NOT_AVAILABLE", status_expected=404) == []
-    assert kit.envelope_problems(200, {"status": "failed"}, code="PEER_CALL_FAILED", status_expected=502) != []
+    good = {
+        "error": {
+            "code": "WORKSPACE_NOT_AVAILABLE",
+            "message": "x",
+            "message_zh": "此凭据无法访问该空间。",
+            "request_id": "r1",
+            "details": {},
+        }
+    }
+    assert (
+        kit.envelope_problems(404, good, code="WORKSPACE_NOT_AVAILABLE", status_expected=404) == []
+    )
+    assert (
+        kit.envelope_problems(
+            200, {"status": "failed"}, code="PEER_CALL_FAILED", status_expected=502
+        )
+        != []
+    )
+
 
 def test_redaction_flags_shapes_and_runtime_secrets_not_urls(tmp_path):
     p = tmp_path / "e.json"
-    p.write_text(json.dumps({"a": "sk_am_0123456789abcdef", "b": "Bearer eyJhbGciOiJI.e30.sig",
-                             "c": "cookie-v4lue-123", "s": "ams_0123456789abcdefghijKL", "t": "amt_0123456789abcdefghijKL", "u": "http://127.0.0.1:9380", "m": "qwen-plus-latest"}))
+    p.write_text(
+        json.dumps(
+            {
+                "a": "sk_am_0123456789abcdef",
+                "b": "Bearer eyJhbGciOiJI.e30.sig",
+                "c": "cookie-v4lue-123",
+                "s": "ams_0123456789abcdefghijKL",
+                "t": "amt_0123456789abcdefghijKL",
+                "u": "http://127.0.0.1:9380",
+                "m": "qwen-plus-latest",
+            }
+        )
+    )
     hits = kit.redaction_hits(p, secret_values=["cookie-v4lue-123"])
-    assert {h["kind"] for h in hits} == {"am_key", "bearer", "jwt", "am_session", "am_link_token", "secret_value"}
+    assert {h["kind"] for h in hits} == {
+        "am_key",
+        "bearer",
+        "jwt",
+        "am_session",
+        "am_link_token",
+        "secret_value",
+    }
     assert "cookie-v4lue-123" not in json.dumps(hits)
 
+
 def test_secret_values_only_from_secret_named_vars():
-    env = {"RAGFLOW_BASE_URL": "http://127.0.0.1:9380", "DASHSCOPE_API_KEY": "abcdefgh123",
-           "AM_ACCEPT_LLM_MODEL": "qwen-plus", "AGENTS_MEMORY_MIGRATE_DSN": "postgresql://o:p@127.0.0.1/qa"}
+    env = {
+        "RAGFLOW_BASE_URL": "http://127.0.0.1:9380",
+        "DASHSCOPE_API_KEY": "abcdefgh123",
+        "AM_ACCEPT_LLM_MODEL": "qwen-plus",
+        "AGENTS_MEMORY_MIGRATE_DSN": "postgresql://o:p@127.0.0.1/qa",
+    }
     assert kit.secret_values_from(env) == {"abcdefgh123", "postgresql://o:p@127.0.0.1/qa"}
 
+
 def test_child_env_is_allowlisted():
-    base = {"AGENTS_MEMORY_DSN": "d", "OPENAI_API_KEY": "k", "RAGFLOW_API_KEY": "r", "A2A_WEB_KEY": "w",
-            "AGENTS_MEMORY_MIGRATE_DSN": "o", "PATH": "/bin"}
+    base = {
+        "AGENTS_MEMORY_DSN": "d",
+        "OPENAI_API_KEY": "k",
+        "RAGFLOW_API_KEY": "r",
+        "A2A_WEB_KEY": "w",
+        "AGENTS_MEMORY_MIGRATE_DSN": "o",
+        "PATH": "/bin",
+    }
     stdio = stack.child_env("stdio", {}, base=base)
     assert "OPENAI_API_KEY" not in stdio and "AGENTS_MEMORY_MIGRATE_DSN" not in stdio
     assert "OPENAI_API_KEY" in stack.child_env("platform", {}, base=base, llm=True)
-    assert set(stack.child_env("fleet", {}, base=base)) <= {"A2A_ALPHA_KEY", "A2A_BETA_KEY", "A2A_GAMMA_KEY",
-                                                           "A2A_WEB_KEY", "A2A_FLEET_PG_PASSWORD", "PATH", "HOME", "LANG"}
+    assert set(stack.child_env("fleet", {}, base=base)) <= {
+        "A2A_ALPHA_KEY",
+        "A2A_BETA_KEY",
+        "A2A_GAMMA_KEY",
+        "A2A_WEB_KEY",
+        "A2A_FLEET_PG_PASSWORD",
+        "PATH",
+        "HOME",
+        "LANG",
+    }
+
 
 def test_dry_run_lists_eight_scenarios_without_network(monkeypatch):
-    def boom(*a, **k): raise AssertionError("network used")
+    def boom(*a, **k):
+        raise AssertionError("network used")
+
     monkeypatch.setattr(socket.socket, "connect", boom)
     out = main.plan(["--dry-run"], env={})
     assert [s["name"] for s in out["scenarios"]] == list(main.SCENARIOS) and out["writes"] is False
     assert out["worst_case"]["model_calls"] <= 20 and out["worst_case"]["tokens"] <= 80_000
     assert out["worst_case"]["documents"] <= 3 and out["worst_case"]["emails"] <= 1
 
+
 def test_exit_codes():
     ok = {"personas": {"status": "pass"}}
-    assert main.exit_code(ok, require_all=False, residue={"memories": 0}, redaction=[], budget_exhausted=False) == 0
-    assert main.exit_code(ok, require_all=False, residue={"memories": 1}, redaction=[], budget_exhausted=False) == 1
-    assert main.exit_code({"login": {"status": "not_configured"}}, require_all=True, residue={},
-                          redaction=[], budget_exhausted=False) == 2
-    assert main.exit_code(ok, require_all=False, residue={}, redaction=[], budget_exhausted=True) == 1
+    assert (
+        main.exit_code(
+            ok, require_all=False, residue={"memories": 0}, redaction=[], budget_exhausted=False
+        )
+        == 0
+    )
+    assert (
+        main.exit_code(
+            ok, require_all=False, residue={"memories": 1}, redaction=[], budget_exhausted=False
+        )
+        == 1
+    )
+    assert (
+        main.exit_code(
+            {"login": {"status": "not_configured"}},
+            require_all=True,
+            residue={},
+            redaction=[],
+            budget_exhausted=False,
+        )
+        == 2
+    )
+    assert (
+        main.exit_code(ok, require_all=False, residue={}, redaction=[], budget_exhausted=True) == 1
+    )
+
 
 def test_preflight_problems_name_each_gap():
-    probs = stack.preflight_problems(applied={"0001_initial.sql"}, files={"0001_initial.sql", "0015_gateway_sessions.sql"},
-                                     projections={"moved": 2, "deleted_stale": 0, "failures": 0},
-                                     ragflow={"ping": "pong", "datasets_code": 0, "embedding": ""},
-                                     env={"A2A_AGENT_LLM": "1", "AGENTS_MEMORY_DSN": "postgresql://a:b@127.0.0.1/am_qa"})
-    assert len(probs) == 5 and all("=" not in p for p in probs)   # migrations, projections, migrate DSN, embedding, A2A_AGENT_LLM
+    probs = stack.preflight_problems(
+        applied={"0001_initial.sql"},
+        files={"0001_initial.sql", "0015_gateway_sessions.sql"},
+        projections={"moved": 2, "deleted_stale": 0, "failures": 0},
+        ragflow={"ping": "pong", "datasets_code": 0, "embedding": ""},
+        env={"A2A_AGENT_LLM": "1", "AGENTS_MEMORY_DSN": "postgresql://a:b@127.0.0.1/am_qa"},
+    )
+    assert len(probs) == 5 and all(
+        "=" not in p for p in probs
+    )  # migrations, projections, migrate DSN, embedding, A2A_AGENT_LLM
+
 
 def test_evidence_modes_and_latest_symlink(tmp_path):
     ctx = kit.Ctx.new(evidence_dir=tmp_path, budget=kit.Budget(1, 1))
     path = kit.write_evidence(ctx, residue={"memories": 0}, scenarios={})
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600 and stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    assert (
+        stat.S_IMODE(path.stat().st_mode) == 0o600
+        and stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    )
     assert os.readlink(tmp_path / "latest") == path.parent.name
+
 
 def test_registry_is_write_ahead_and_refuses_foreign(tmp_path):
     reg = kit.Registry.open(tmp_path, nonce="0123456789ab")
@@ -242,9 +336,15 @@ def test_registry_is_write_ahead_and_refuses_foreign(tmp_path):
     assert kit.Registry.open(tmp_path, nonce="0123456789ab").tenants() == ["acc.0123456789ab.owner"]
     assert stat.S_IMODE((tmp_path / "registry.json").stat().st_mode) == 0o600
 
-@pytest.mark.parametrize("dsn,ok", [("postgresql://u:p@127.0.0.1:5432/am_qa", True),
-                                    ("postgresql://u:p@db.internal:5432/am_qa", False),
-                                    ("postgresql://u:p@localhost:5432/agents_memory", False)])
+
+@pytest.mark.parametrize(
+    "dsn,ok",
+    [
+        ("postgresql://u:p@127.0.0.1:5432/am_qa", True),
+        ("postgresql://u:p@db.internal:5432/am_qa", False),
+        ("postgresql://u:p@localhost:5432/agents_memory", False),
+    ],
+)
 def test_qa_guard(dsn, ok):
     if ok:
         kit.assert_loopback_qa(dsn, "X")
@@ -303,46 +403,87 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives import serialization
 from scripts.acceptance import ragflow_bootstrap as rb
 
+
 def test_password_payload_round_trip():
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    pem = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+    pem = (
+        key.public_key()
+        .public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+        .decode()
+    )
     blob = base64.b64decode(rb.password_payload("s3cret", pem))
     assert base64.b64decode(key.decrypt(blob, padding.PKCS1v15())) == b"s3cret"
+
 
 def test_otp_key_lowercases_email():
     assert rb.otp_verified_key("Ops@Example.com") == rb.otp_verified_key("ops@example.com")
     assert rb.otp_verified_key("ops@example.com").startswith("otp:register:verified:")
 
+
 def test_write_secret_fills_empty_and_keeps_mode(tmp_path):
-    f = tmp_path / "secrets.env"; f.write_text("A=1\nRAGFLOW_API_KEY=\n"); f.chmod(0o600)
+    f = tmp_path / "secrets.env"
+    f.write_text("A=1\nRAGFLOW_API_KEY=\n")
+    f.chmod(0o600)
     rb.write_secret(f, "RAGFLOW_API_KEY", "ragflow-new")
-    assert f.read_text() == "A=1\nRAGFLOW_API_KEY=ragflow-new\n" and oct(f.stat().st_mode & 0o777) == "0o600"
+    assert (
+        f.read_text() == "A=1\nRAGFLOW_API_KEY=ragflow-new\n"
+        and oct(f.stat().st_mode & 0o777) == "0o600"
+    )
+
 
 def test_write_secret_refuses_existing_value_and_symlink(tmp_path):
-    f = tmp_path / "secrets.env"; f.write_text("RAGFLOW_API_KEY=live\n"); f.chmod(0o600)
+    f = tmp_path / "secrets.env"
+    f.write_text("RAGFLOW_API_KEY=live\n")
+    f.chmod(0o600)
     with pytest.raises(ValueError):
         rb.write_secret(f, "RAGFLOW_API_KEY", "other")
-    link = tmp_path / "link.env"; link.symlink_to(f)
+    link = tmp_path / "link.env"
+    link.symlink_to(f)
     with pytest.raises(ValueError):
         rb.write_secret(link, "OTHER", "x")
 
+
 def test_failing_existing_key_changes_nothing(free_port, tmp_path):
-    f = tmp_path / "secrets.env"; f.write_text("RAGFLOW_API_KEY=ragflow-xxxxxxxxxxxxxxxx\n"); f.chmod(0o600)
-    out = rb.bootstrap({"RAGFLOW_API_KEY": "ragflow-xxxxxxxxxxxxxxxx",
-                        "RAGFLOW_BASE_URL": f"http://127.0.0.1:{free_port}"}, secrets_path=f)
-    assert out == {"ready": False, "reason": "existing_key_unusable", "token_created": False,
-                   "provider_added": False, "embedding_set": False}
+    f = tmp_path / "secrets.env"
+    f.write_text("RAGFLOW_API_KEY=ragflow-xxxxxxxxxxxxxxxx\n")
+    f.chmod(0o600)
+    out = rb.bootstrap(
+        {
+            "RAGFLOW_API_KEY": "ragflow-xxxxxxxxxxxxxxxx",
+            "RAGFLOW_BASE_URL": f"http://127.0.0.1:{free_port}",
+        },
+        secrets_path=f,
+    )
+    assert out == {
+        "ready": False,
+        "reason": "existing_key_unusable",
+        "token_created": False,
+        "provider_added": False,
+        "embedding_set": False,
+    }
     assert f.read_text() == "RAGFLOW_API_KEY=ragflow-xxxxxxxxxxxxxxxx\n"
+
 
 def test_missing_inputs_exit_2(monkeypatch, capsys):
     for n in ("RAGFLOW_API_KEY", "AM_RAGFLOW_SERVICE_EMAIL", "AM_RAGFLOW_SERVICE_PASSWORD"):
         monkeypatch.delenv(n, raising=False)
-    assert rb.main(["--check"], env={}) == 2 and "AM_RAGFLOW_SERVICE_EMAIL" in capsys.readouterr().err
+    assert (
+        rb.main(["--check"], env={}) == 2 and "AM_RAGFLOW_SERVICE_EMAIL" in capsys.readouterr().err
+    )
 ```
 ```python
 # tests/test_compose_env.py (append)
-ACCEPTANCE_NAMES = {"A2A_WEB_KEY", "AM_RAGFLOW_SERVICE_EMAIL", "AM_RAGFLOW_SERVICE_PASSWORD", "RAGFLOW_REDIS_HOST",
-                    "RAGFLOW_REDIS_PORT", "RAGFLOW_REDIS_DB", "RAGFLOW_REDIS_PASSWORD", "AM_ACCEPT_LLM_MODEL"}
+ACCEPTANCE_NAMES = {
+    "A2A_WEB_KEY",
+    "AM_RAGFLOW_SERVICE_EMAIL",
+    "AM_RAGFLOW_SERVICE_PASSWORD",
+    "RAGFLOW_REDIS_HOST",
+    "RAGFLOW_REDIS_PORT",
+    "RAGFLOW_REDIS_DB",
+    "RAGFLOW_REDIS_PASSWORD",
+    "AM_ACCEPT_LLM_MODEL",
+}
+
 
 def test_acceptance_names_documented_and_secrets_generated():
     example = (ROOT / "secrets.env.example").read_text()
@@ -432,17 +573,27 @@ import pytest, sqlalchemy as sa
 from extensions.memory._repo_test_support import requires_db
 from scripts.acceptance import cleanup, kit
 
+
 def test_sweep_order_is_fk_safe():
     o = cleanup.SWEEP_ORDER
-    assert o.index("memberships") < o.index("membership_events") < o.index("teams") and o[-1] == "teams"
+    assert (
+        o.index("memberships") < o.index("membership_events") < o.index("teams")
+        and o[-1] == "teams"
+    )
     assert o.index("investigation_events") < o.index("claim_content") < o.index("api_keys")
+
 
 @requires_db
 def test_sweep_order_covers_every_table(qa_engine):
     with qa_engine.connect() as c:
-        tables = {r[0] for r in c.exec_driver_sql(
-            "SELECT table_name FROM information_schema.tables WHERE table_schema='agents_memory'")}
+        tables = {
+            r[0]
+            for r in c.exec_driver_sql(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema='agents_memory'"
+            )
+        }
     assert tables - {"schema_migrations"} == set(cleanup.SWEEP_ORDER)
+
 
 @requires_db
 def test_team_with_foreign_member_is_refused(qa_engine, tmp_path, seed_team):
@@ -451,23 +602,36 @@ def test_team_with_foreign_member_is_refused(qa_engine, tmp_path, seed_team):
     reg.add_team(seed_team(owner="acc.0123456789ab.owner", members=["bob"]))
     with pytest.raises(kit.ForeignTenant):
         cleanup.sweep(qa_engine, reg, index=None)
-    assert cleanup.residue(qa_engine, reg)["memberships"] == 2       # nothing deleted
+    assert cleanup.residue(qa_engine, reg)["memberships"] == 2  # nothing deleted
+
 
 @requires_db
 def test_sweep_zero_residue_and_foreign_orphan_untouched(qa_engine, tmp_path):
     from extensions.memory import keymint
+
     with qa_engine.begin() as c:
-        foreign = c.exec_driver_sql("INSERT INTO agents_memory.claim_content(content) VALUES ('x') RETURNING id").scalar()
+        foreign = c.exec_driver_sql(
+            "INSERT INTO agents_memory.claim_content(content) VALUES ('x') RETURNING id"
+        ).scalar()
         keymint.mint_key(c, sub="acc.0123456789ab.owner", tenant="acc.0123456789ab.owner")
-    reg = kit.Registry.open(tmp_path, nonce="0123456789ab"); reg.add_user("acc.0123456789ab.owner")
+    reg = kit.Registry.open(tmp_path, nonce="0123456789ab")
+    reg.add_user("acc.0123456789ab.owner")
     cleanup.sweep(qa_engine, reg, index=None)
     assert set(cleanup.residue(qa_engine, reg).values()) == {0}
     with qa_engine.begin() as c:
-        assert c.exec_driver_sql("SELECT count(*) FROM agents_memory.claim_content WHERE id=%s", (foreign,)).scalar() == 1
+        assert (
+            c.exec_driver_sql(
+                "SELECT count(*) FROM agents_memory.claim_content WHERE id=%s", (foreign,)
+            ).scalar()
+            == 1
+        )
         c.exec_driver_sql("DELETE FROM agents_memory.claim_content WHERE id=%s", (foreign,))
 
+
 def test_non_qa_owner_dsn_is_refused(monkeypatch, tmp_path):
-    monkeypatch.setenv("AGENTS_MEMORY_MIGRATE_DSN", "postgresql://o:p@db.internal:5432/agents_memory")
+    monkeypatch.setenv(
+        "AGENTS_MEMORY_MIGRATE_DSN", "postgresql://o:p@db.internal:5432/agents_memory"
+    )
     assert cleanup.main(["--resume", "missing-run", "--evidence-dir", str(tmp_path)]) == 1
 ```
 `tests/acceptance/conftest.py`: `qa_engine` (module scope, `extensions.memory.db.create_engine` on `AGENTS_MEMORY_TEST_QA_DSN`) and `seed_team(owner, members) -> team_id` (inserts `teams` and `memberships` rows; the test removes them).
@@ -507,25 +671,41 @@ from extensions.memory.ragflow_index import RagflowIndex
 from extensions.memory.server import build_server
 from extensions.memory.server_auth import KeyResolver, acting_as
 
+
 def _call(repo, api_key, index, **args):
     server = build_server(repo=repo, index=index)
     with acting_as(KeyResolver(repo).resolve(api_key)):
         return tool_result(asyncio.run(server.call_tool("search_documents", args)))
 
+
 def _index(repo, base="http://rf", client=None):
-    idx = RagflowIndex("ragflow-test-key", base); idx.attach_bindings(repo)
+    idx = RagflowIndex("ragflow-test-key", base)
+    idx.attach_bindings(repo)
     if client is not None:
         idx._client = client
     return idx
 
+
 @requires_db
-@pytest.mark.parametrize("args,field", [({"query": "x", "top_k": 0}, "top_k"), ({"query": "x", "top_k": 21}, "top_k"),
-                                        ({"query": "q" * 2001}, "query"), ({"query": "   "}, "query")])
+@pytest.mark.parametrize(
+    "args,field",
+    [
+        ({"query": "x", "top_k": 0}, "top_k"),
+        ({"query": "x", "top_k": 21}, "top_k"),
+        ({"query": "q" * 2001}, "query"),
+        ({"query": "   "}, "query"),
+    ],
+)
 def test_bounds_rejected_before_any_call(repo, api_key, personal_tenant, args, field):
-    repo.bind_dataset(personal_tenant, "ds-1"); fake = FakeHttpClient()
+    repo.bind_dataset(personal_tenant, "ds-1")
+    fake = FakeHttpClient()
     out = _call(repo, api_key, _index(repo, client=fake), **args)
-    assert out["error"]["code"] == "VALIDATION_ERROR" and out["error"]["details"]["fields"][0]["field"] == field
+    assert (
+        out["error"]["code"] == "VALIDATION_ERROR"
+        and out["error"]["details"]["fields"][0]["field"] == field
+    )
     assert fake.calls == []
+
 
 @requires_db
 def test_unreachable_ragflow_is_warning_without_text(repo, api_key, personal_tenant, free_port):
@@ -534,10 +714,15 @@ def test_unreachable_ragflow_is_warning_without_text(repo, api_key, personal_ten
     assert out["results"] == [] and out["warnings"][0]["code"] == "RAGFLOW_UNAVAILABLE"
     assert str(free_port) not in str(out) and "ConnectError" not in str(out)
 
+
 @requires_db
 def test_ragflow_code_nonzero_is_warning_without_message(repo, api_key, personal_tenant):
     repo.bind_dataset(personal_tenant, "ds-1")
-    fake = FakeHttpClient().script("POST", "/retrieval", [FakeResponse({"code": 102, "message": "You don't own the dataset ds-1."})])
+    fake = FakeHttpClient().script(
+        "POST",
+        "/retrieval",
+        [FakeResponse({"code": 102, "message": "You don't own the dataset ds-1."})],
+    )
     out = _call(repo, api_key, _index(repo, client=fake), query="x")
     assert out["results"] == [] and out["warnings"][0]["code"] == "RAGFLOW_UNAVAILABLE"
     assert "own the dataset" not in str(out)
@@ -603,10 +788,12 @@ import pytest
 from extensions.memory._repo_test_support import requires_db
 from extensions.memory.errors import MemoryError
 
+
 def _conflict(fn):
     with pytest.raises(MemoryError) as e:
         fn()
     assert e.value.code.value == "CONFLICT" and e.value.details == {"object": "idempotency_key"}
+
 
 @requires_db
 def test_same_key_same_request_replays(repo, inv_scope):
@@ -614,15 +801,20 @@ def test_same_key_same_request_replays(repo, inv_scope):
     b = repo.record_finding(inv_scope, summary="s", detail={"a": 1}, idempotency_key="k1")
     assert a["finding_id"] == b["finding_id"]
 
+
 @requires_db
 def test_finding_same_summary_different_detail_conflicts(repo, inv_scope):
     repo.record_finding(inv_scope, summary="s", detail={"a": 1}, idempotency_key="k2")
-    _conflict(lambda: repo.record_finding(inv_scope, summary="s", detail={"a": 2}, idempotency_key="k2"))
+    _conflict(
+        lambda: repo.record_finding(inv_scope, summary="s", detail={"a": 2}, idempotency_key="k2")
+    )
+
 
 @requires_db
 def test_key_reused_by_another_verb_conflicts(repo, inv_scope):
     repo.record_finding(inv_scope, summary="s", idempotency_key="k3")
     _conflict(lambda: repo.record_ruled_out(inv_scope, direction="d", idempotency_key="k3"))
+
 
 @requires_db
 def test_remember_same_key_different_content_conflicts(repo, personal_scope):
@@ -630,14 +822,20 @@ def test_remember_same_key_different_content_conflicts(repo, personal_scope):
     _conflict(lambda: repo.record_memory(personal_scope, "beta", idempotency_key="k4"))
     assert repo.memory_for_key(personal_scope, "k4")["content"] == "alpha"
 
+
 @requires_db
 def test_forgotten_content_replays_existing_id(repo, personal_scope):
     m = repo.record_memory(personal_scope, "gamma", idempotency_key="k5")
     repo.forget_by_id(personal_scope, m["memory_id"])
-    assert repo.record_memory(personal_scope, "other", idempotency_key="k5")["memory_id"] == m["memory_id"]
+    assert (
+        repo.record_memory(personal_scope, "other", idempotency_key="k5")["memory_id"]
+        == m["memory_id"]
+    )
+
 
 def test_fingerprint_normalizes():
     from extensions.memory.idempotency import fingerprint
+
     assert fingerprint({"b": " x ", "a": "é"}) == fingerprint({"a": "é", "b": "x"})
 ```
 - [x] **Step 2: Run it to verify it fails.** `$PYTEST extensions/memory/test_idempotency_conflict.py`. Expected: the two replay tests pass, the three conflict tests fail with `DID NOT RAISE`, and `test_fingerprint_normalizes` fails with `ModuleNotFoundError`.
@@ -705,27 +903,39 @@ from extensions.custom_services.langchain_agent import agent_graph as g, orchest
 from extensions.memory._repo_test_support import requires_db
 from extensions.memory.errors import MemoryError
 
+
 def test_deadline_caps_call_timeout_and_expires():
     d = g.Deadline(0.05)
     assert 0 < d.call_timeout(cap=30) <= 0.05
-    import time; time.sleep(0.06)
+    import time
+
+    time.sleep(0.06)
     with pytest.raises(g.AgentUnavailable) as e:
         d.call_timeout()
     assert e.value.reason == "timeout"
 
-@pytest.mark.parametrize("raw,want", [(None, 60.0), ("0", 1.0), ("999", 300.0), ("abc", 60.0), ("12", 12.0)])
+
+@pytest.mark.parametrize(
+    "raw,want", [(None, 60.0), ("0", 1.0), ("999", 300.0), ("abc", 60.0), ("12", 12.0)]
+)
 def test_deadline_seconds(raw, want):
-    assert g.deadline_seconds({} if raw is None else {"AGENTS_MEMORY_AGENT_DEADLINE_S": raw}) == want
+    assert (
+        g.deadline_seconds({} if raw is None else {"AGENTS_MEMORY_AGENT_DEADLINE_S": raw}) == want
+    )
+
 
 def test_add_usage_counts_calls_without_usage_field():
     u = {"model_calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
-    g.add_usage(u, None); g.add_usage(u, {"usage": {"prompt_tokens": 10, "completion_tokens": 5}})
+    g.add_usage(u, None)
+    g.add_usage(u, {"usage": {"prompt_tokens": 10, "completion_tokens": 5}})
     assert u == {"model_calls": 2, "prompt_tokens": 10, "completion_tokens": 5}
+
 
 def test_llm_reply_recovered_by_exact_prefix():
     msg = "q\nassistant said: tricky"
     assert o.stored_reply(f"user said: {msg}\nassistant said: real answer", msg) == "real answer"
     assert o.stored_reply("user said: other\nassistant said: x", msg) is None
+
 
 @requires_db
 def test_memory_mode_replay_returns_same_row_without_write(repo, team_principal, monkeypatch):
@@ -733,8 +943,11 @@ def test_memory_mode_replay_returns_same_row_without_write(repo, team_principal,
     a = o.run_agent_step(team_principal, "t1", "hello", repo, idempotency_key="agent:K")
     n = _memory_count(repo, team_principal)
     b = o.run_agent_step(team_principal, "t1", "hello", repo, idempotency_key="agent:K")
-    assert b["recorded_memory_id"] == a["recorded_memory_id"] and b["replayed"] and not a["replayed"]
+    assert (
+        b["recorded_memory_id"] == a["recorded_memory_id"] and b["replayed"] and not a["replayed"]
+    )
     assert _memory_count(repo, team_principal) == n
+
 
 @requires_db
 def test_replay_with_other_message_conflicts(repo, team_principal, monkeypatch):
@@ -744,35 +957,62 @@ def test_replay_with_other_message_conflicts(repo, team_principal, monkeypatch):
         o.run_agent_step(team_principal, "t2", "two", repo, idempotency_key="agent:K2")
     assert e.value.code.value == "CONFLICT"
 
+
 @requires_db
 def test_llm_mode_ragflow_down_is_warning(repo, team_principal, free_port, monkeypatch):
     monkeypatch.setenv("RAGFLOW_BASE_URL", f"http://127.0.0.1:{free_port}")
-    out = g.run_graph_step(team_principal, "t3", "q", repo, reply=lambda m, mem, corpus: "memory only answer")
+    out = g.run_graph_step(
+        team_principal, "t3", "q", repo, reply=lambda m, mem, corpus: "memory only answer"
+    )
     assert out["corpus"] == [] and [w["code"] for w in out["warnings"]] == ["RAGFLOW_UNAVAILABLE"]
 ```
 ```python
 # extensions/custom_services/langchain_agent/test_agent_route_replay_authz.py
 @requires_db
-def test_removed_member_replay_is_closed(team_with_member, monkeypatch):     # _teams_api_support (P4-2)
+def test_removed_member_replay_is_closed(
+    team_with_member, monkeypatch
+):  # _teams_api_support (P4-2)
     monkeypatch.setenv("AGENTS_MEMORY_AGENT_MODE", "memory")
     body = {"thread_id": "t", "message": "secret plan", "workspace_id": team_with_member.team}
-    ok = team_with_member.member.post("/am/v1/agent/messages", json=body, headers={"Idempotency-Key": "K"})
+    ok = team_with_member.member.post(
+        "/am/v1/agent/messages", json=body, headers={"Idempotency-Key": "K"}
+    )
     assert ok.status_code == 200 and ok.json()["replayed"] is False and "usage" in ok.json()
-    team_with_member.owner.delete(team_with_member.fmt("/am/v1/teams/{t}/members/") + team_with_member.member_id)
-    r = team_with_member.member.post("/am/v1/agent/messages", json=body, headers={"Idempotency-Key": "K"})
-    assert r.status_code == 404 and r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE" and "secret plan" not in r.text
+    team_with_member.owner.delete(
+        team_with_member.fmt("/am/v1/teams/{t}/members/") + team_with_member.member_id
+    )
+    r = team_with_member.member.post(
+        "/am/v1/agent/messages", json=body, headers={"Idempotency-Key": "K"}
+    )
+    assert (
+        r.status_code == 404
+        and r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE"
+        and "secret plan" not in r.text
+    )
+
 
 @requires_db
 def test_bad_key_and_model_failure_codes(team_with_member, monkeypatch):
-    r = team_with_member.member.post("/am/v1/agent/messages", json={"thread_id": "t", "message": "m"},
-                                     headers={"Idempotency-Key": "has space"})
-    assert r.status_code == 400 and r.json()["error"]["details"]["fields"][0]["field"] == "idempotency_key"
+    r = team_with_member.member.post(
+        "/am/v1/agent/messages",
+        json={"thread_id": "t", "message": "m"},
+        headers={"Idempotency-Key": "has space"},
+    )
+    assert (
+        r.status_code == 400
+        and r.json()["error"]["details"]["fields"][0]["field"] == "idempotency_key"
+    )
     monkeypatch.setenv("AGENTS_MEMORY_AGENT_MODE", "llm")
     for n in ("OPENAI_API_KEY", "RAGFLOW_LLM_API_KEY"):
         monkeypatch.delenv(n, raising=False)
-    r = team_with_member.member.post("/am/v1/agent/messages", json={"thread_id": "t", "message": "m"})
+    r = team_with_member.member.post(
+        "/am/v1/agent/messages", json={"thread_id": "t", "message": "m"}
+    )
     assert r.status_code == 503 and r.json()["error"]["code"] == "MODEL_UNAVAILABLE"
-    assert r.json()["error"]["details"]["reason"] == "not_configured" and r.headers["retry-after"] == "30"
+    assert (
+        r.json()["error"]["details"]["reason"] == "not_configured"
+        and r.headers["retry-after"] == "30"
+    )
 ```
 - [x] **Step 2: Run it to verify it fails.** `$PYTEST extensions/custom_services/langchain_agent/test_agent_budget.py extensions/custom_services/langchain_agent/test_agent_route_replay_authz.py`. Expected: `AttributeError: module ... has no attribute 'Deadline'`, `TypeError: run_agent_step() got an unexpected keyword argument 'idempotency_key'`, and the route tests fail on the missing `replayed` field and the old 503 code.
 - [x] **Step 3: Implement** as listed. `run_graph_step` creates one `Deadline(deadline_seconds(os.environ))` and every `httpx.Client` call uses `timeout=deadline.call_timeout()`; the tool loop keeps its limit of 3 tool calls and raises `reason="tool_limit"` above it; the citation checks raise `reason="citation_invalid"`; a provider 429 raises `reason="rate_limited"`; missing credentials raise `reason="not_configured"`. `persist` and the memory-mode write pass `idempotency_key`. `run_agent_step` looks up `repo.memory_for_key` before any recall or model call.
@@ -818,24 +1058,32 @@ from extensions.memory.recall_select import SalientSlice
 
 CFG = r.LLMConfig(base_url="http://127.0.0.1:1/v1", api_key="k", model="m")
 
+
 def test_body_caps_tokens_and_prompt():
     big = {"what_matters_now": ["x" * 50_000] * 20, "citations": []}
     body = r._narrate_body(CFG, big)
     assert body["max_tokens"] == 800
     assert len(body["messages"][1]["content"]) <= r.PROMPT_MAX_CHARS
 
+
 def test_refused_connection_falls_back_with_warning(free_port):
     cfg = r.LLMConfig(base_url=f"http://127.0.0.1:{free_port}/v1", api_key="k", model="m")
     out = r.narrate(SalientSlice("inv-1"), config=cfg)
-    assert out["what_matters_now"] and [w["code"] for w in out["warnings"]] == ["NARRATIVE_FALLBACK"]
+    assert out["what_matters_now"] and [w["code"] for w in out["warnings"]] == [
+        "NARRATIVE_FALLBACK"
+    ]
     assert str(free_port) not in json.dumps(out)
+
 
 def test_invalid_citation_falls_back_with_warning():
     out = r.narrate(SalientSlice("inv-1"), client=lambda p: {"why": "see [99]"}, config=CFG)
     assert [w["code"] for w in out["warnings"]] == ["NARRATIVE_FALLBACK"]
 
+
 def test_no_model_configured_is_not_a_fallback():
-    out = r.narrate(SalientSlice("inv-1"), config=r.LLMConfig(base_url=None, api_key=None, model="m"))
+    out = r.narrate(
+        SalientSlice("inv-1"), config=r.LLMConfig(base_url=None, api_key=None, model="m")
+    )
     assert "warnings" not in out
 ```
 - [x] **Step 2: Run it to verify it fails.** `$PYTEST extensions/memory/test_recall_llm_bounds.py`. Expected: `AttributeError: _narrate_body`, and `KeyError: 'warnings'` on the two fallback tests.
@@ -873,10 +1121,14 @@ Retrieval in the `llm.cite` leg still uses `ragflow_mcp` with the service key; P
 # tests/acceptance/test_kit.py (append)
 def test_assistant_reserve_refuses_when_budget_low(tmp_path):
     from scripts.acceptance.scenarios import assistant
-    ctx = kit.Ctx.new(evidence_dir=tmp_path, budget=kit.Budget(max_model_calls=2, max_tokens=80_000))
+
+    ctx = kit.Ctx.new(
+        evidence_dir=tmp_path, budget=kit.Budget(max_model_calls=2, max_tokens=80_000)
+    )
     assert assistant.reserve_or_fail(ctx, "assistant.llm.cite", 4) is False
     assert ctx.checks[-1] == {"id": "assistant.llm.cite", "ok": False, "reason": "budget_exhausted"}
     assert ctx.budget.used["model_calls"] == 0
+
 
 def test_assistant_worst_case_fits_default_budget():
     assert sum(main.WORST_CASE[s]["model_calls"] for s in main.SCENARIOS) <= 20
@@ -926,26 +1178,54 @@ def nested_allowed(peer: Mapping, action: str, params: Mapping) -> bool
 # extensions/custom_services/langchain_agent/test_a2a_web.py (append)
 def test_ask_peer_nested_action_and_target_must_be_allowed():
     peer = {"allowed_actions": ["health_check", "ask_peer"], "allowed_targets": ["agent_beta"]}
-    assert a2a_web.nested_allowed(peer, "ask_peer", {"target": "agent_beta", "action": "health_check"}) is True
-    assert a2a_web.nested_allowed(peer, "ask_peer", {"target": "agent_beta", "action": "chat"}) is False
-    assert a2a_web.nested_allowed(peer, "ask_peer", {"target": "agent_gamma", "action": "health_check"}) is False
-    assert a2a_web.nested_allowed(peer, "ask_peer", {"target": "agent_beta", "action": "ask_peer"}) is False
+    assert (
+        a2a_web.nested_allowed(peer, "ask_peer", {"target": "agent_beta", "action": "health_check"})
+        is True
+    )
+    assert (
+        a2a_web.nested_allowed(peer, "ask_peer", {"target": "agent_beta", "action": "chat"})
+        is False
+    )
+    assert (
+        a2a_web.nested_allowed(
+            peer, "ask_peer", {"target": "agent_gamma", "action": "health_check"}
+        )
+        is False
+    )
+    assert (
+        a2a_web.nested_allowed(peer, "ask_peer", {"target": "agent_beta", "action": "ask_peer"})
+        is False
+    )
     assert a2a_web.nested_allowed(peer, "health_check", {}) is True
 
+
 def test_nested_chat_is_403(client, recording_peer):
-    r = client.post("/am/v1/a2a/peers/alpha/calls", json={"action": "ask_peer", "params": {"target": "agent_beta", "action": "chat"}})
-    assert r.status_code == 403 and r.json()["error"]["code"] == "PEER_ACL_DENIED" and recording_peer.calls == []
+    r = client.post(
+        "/am/v1/a2a/peers/alpha/calls",
+        json={"action": "ask_peer", "params": {"target": "agent_beta", "action": "chat"}},
+    )
+    assert (
+        r.status_code == 403
+        and r.json()["error"]["code"] == "PEER_ACL_DENIED"
+        and recording_peer.calls == []
+    )
+
 
 def test_oversized_peer_body_is_502(client, peer_returning_bytes):
     peer_returning_bytes(300_000)
     r = client.post("/am/v1/a2a/peers/alpha/calls", json={"action": "health_check", "params": {}})
     assert r.status_code == 502 and r.json()["error"]["details"]["reason"] == "response_too_large"
 
+
 @requires_db
-def test_acl_follows_selected_workspace(member_client_with_team_peer):   # peer allowed_tenants == [team]
+def test_acl_follows_selected_workspace(
+    member_client_with_team_peer,
+):  # peer allowed_tenants == [team]
     c = member_client_with_team_peer
     assert c.get("/am/v1/a2a/peers").json()["peers"] == []
-    assert [p["id"] for p in c.get("/am/v1/a2a/peers", params={"workspace_id": c.team}).json()["peers"]] == ["alpha"]
+    assert [
+        p["id"] for p in c.get("/am/v1/a2a/peers", params={"workspace_id": c.team}).json()["peers"]
+    ] == ["alpha"]
 ```
 ```python
 # extensions/testing/test_demo_agent_auth.py (append)
@@ -956,9 +1236,10 @@ def test_no_sk_test_key_and_no_prefix_bypass(monkeypatch, load_state):
     assert st.verify_caller("agent_alpha", "sk_test_key") is False
     assert st.verify_caller("agent_x", "sk_a2a_anything_CHANGEME") is False
 
+
 def test_external_caller_registered_from_env(monkeypatch, load_state):
     monkeypatch.setenv("A2A_WEB_KEY", "sk_a2a_web_CHANGEME")
-    st = load_state(agent_id="agent_alpha")                # the repo config/test_agents.yaml
+    st = load_state(agent_id="agent_alpha")  # the repo config/test_agents.yaml
     assert st.verify_caller("agent_web", "sk_a2a_web_CHANGEME") and st.caller_allowed("agent_web")
     assert "agent_web" not in st.other_agents
 ```
@@ -969,7 +1250,9 @@ def test_fleet_has_no_env_file_and_only_a2a_keys():
     assert all("env_file" not in s for s in c["services"].values())
     env = c["services"]["agent-alpha"]["environment"]
     names = {e.split("=", 1)[0] for e in env} if isinstance(env, list) else set(env)
-    assert not {n for n in names if re.search(r"RAGFLOW|OPENAI|SUPABASE|DASHSCOPE|AGENTS_MEMORY_DSN", n)}
+    assert not {
+        n for n in names if re.search(r"RAGFLOW|OPENAI|SUPABASE|DASHSCOPE|AGENTS_MEMORY_DSN", n)
+    }
     assert {"A2A_ALPHA_KEY", "A2A_BETA_KEY", "A2A_GAMMA_KEY", "A2A_WEB_KEY"} <= names
 ```
 `load_state` is the existing demo-agent fixture in `test_demo_agent_auth.py`; it gains a `config` argument (`None` means no config file).
@@ -1053,9 +1336,15 @@ Rules: documents are uploaded and never parsed (0 parsed documents, so no embedd
 ```python
 @dataclass(frozen=True)
 class Case:
-    name: str; kind: Literal["denied", "regression", "control"]; method: str; path: str
-    expect_status: int; expect_code: str | None
-CASES: tuple[Case, ...]     # one "denied" case per DENIED_FAMILIES row, plus the named cases below
+    name: str
+    kind: Literal["denied", "regression", "control"]
+    method: str
+    path: str
+    expect_status: int
+    expect_code: str | None
+
+
+CASES: tuple[Case, ...]  # one "denied" case per DENIED_FAMILIES row, plus the named cases below
 REQUIRES = ("RAGFLOW_API_KEY", "RAGFLOW_BASE_URL")
 ```
 
@@ -1073,16 +1362,30 @@ REQUIRES = ("RAGFLOW_API_KEY", "RAGFLOW_BASE_URL")
 # tests/acceptance/test_repros_cases.py
 from extensions.custom_services.langchain_agent.gateway.policy import DENIED_FAMILIES
 
+
 def test_cases_cover_every_denied_family_exactly():
     from scripts.acceptance.scenarios import repros
+
     denied = {(c.method, c.path) for c in repros.CASES if c.kind == "denied"}
     assert denied == set(DENIED_FAMILIES)
-    assert all(c.expect_status == 403 and c.expect_code == "ROUTE_NOT_ALLOWED" for c in repros.CASES if c.kind == "denied")
+    assert all(
+        c.expect_status == 403 and c.expect_code == "ROUTE_NOT_ALLOWED"
+        for c in repros.CASES
+        if c.kind == "denied"
+    )
+
 
 def test_named_cases_present():
     from scripts.acceptance.scenarios import repros
-    assert {"own_team_documents_control", "removed_pinned_key_agent", "removed_pinned_key_prompt_templates",
-            "service_token_never_returned", "dead_platform_503", "session_survives_platform_restart"} <= {c.name for c in repros.CASES}
+
+    assert {
+        "own_team_documents_control",
+        "removed_pinned_key_agent",
+        "removed_pinned_key_prompt_templates",
+        "service_token_never_returned",
+        "dead_platform_503",
+        "session_survives_platform_restart",
+    } <= {c.name for c in repros.CASES}
 ```
 - [x] **Step 2: Run it to verify it fails.** `$PYTEST tests/acceptance/test_repros_cases.py`. Expected: `ImportError: cannot import name 'repros'`.
 - [x] **Step 3: Implement.** `CASES` is built at import time from `DENIED_FAMILIES`. Each denied case is sent with the `member` cookie and `Origin` set to the gateway URL; the path is sent raw (`httpx.Request` with a pre-built URL, so `%2e%2e` and `//` variants are not normalized). A pass needs status 403, body `code == 403`, `error.code == "ROUTE_NOT_ALLOWED"`, and no change in RAGFlow's dataset and token counts read before and after with the service key. Every response body passes through the `service_token_never_returned` comparison before it is discarded.
@@ -1117,13 +1420,29 @@ def test_named_cases_present():
 # tests/acceptance/test_no_stale_gates.py
 import subprocess
 
-STALE = (r"gate_real_user_scenarios|gate_team_shared_reads|gate_team_corpus|gate_four_surface_matrix|"
-         r"smoke_live_stdio|strict_live_gate|scripts/ci/realuser|realuser\.|run_gate\.sh")
+STALE = (
+    r"gate_real_user_scenarios|gate_team_shared_reads|gate_team_corpus|gate_four_surface_matrix|"
+    r"smoke_live_stdio|strict_live_gate|scripts/ci/realuser|realuser\.|run_gate\.sh"
+)
+
 
 def test_no_live_reference_to_deleted_gates():
-    out = subprocess.run(["git", "grep", "-nE", STALE, "--", ":!docs/changelogs", ":!docs/plans", ":!docs/review",
-                          ":!docs/issues", ":!tests/acceptance/test_no_stale_gates.py"],
-                         capture_output=True, text=True).stdout
+    out = subprocess.run(
+        [
+            "git",
+            "grep",
+            "-nE",
+            STALE,
+            "--",
+            ":!docs/changelogs",
+            ":!docs/plans",
+            ":!docs/review",
+            ":!docs/issues",
+            ":!tests/acceptance/test_no_stale_gates.py",
+        ],
+        capture_output=True,
+        text=True,
+    ).stdout
     assert out == ""
 ```
 - [x] **Step 2: Run it to verify it fails.** `$PYTEST tests/acceptance/test_no_stale_gates.py`. Expected: the failure lists the gate files themselves plus every comment, doc and test reference (about 30 files at 0e8de3a; fewer after P4-2..P4-11 rewrote some).

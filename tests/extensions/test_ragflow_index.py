@@ -10,7 +10,7 @@ They verify that:
 3. ``search()`` refuses to run without a ``tenant`` argument.
 4. All no-op methods return safe degraded results without raising.
 
-The implementation under test lives in ``extensions.memory.ragflow_index``.
+The implementation under test lives in ``agents_memory.memory.ragflow_index``.
 """
 
 from __future__ import annotations
@@ -19,12 +19,11 @@ from pathlib import Path
 
 import httpx
 import pytest
-
-from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
+from _ragflow_test_fake import FakeHttpClient, FakeResponse
 
 # The module under test does not exist yet — this is the TDD contract.
 ragflow_index = pytest.importorskip(
-    "extensions.memory.ragflow_index",
+    "agents_memory.memory.ragflow_index",
     reason="ragflow_index module not yet implemented",
 )
 
@@ -171,7 +170,9 @@ class TestUpsertMemoryHttpx:
             )
         )
         idx = _make_httpx_index(fake)
-        idx._datasets[("t-1", "memory", "service")] = "ds-1"  # bound memory dataset (binding: test_ragflow_dataset_binding)
+        idx._datasets[("t-1", "memory", "service")] = (
+            "ds-1"  # bound memory dataset (binding: test_ragflow_dataset_binding)
+        )
 
         assert idx.upsert_memory(tenant="t-1", event_id="evt-1", text="hello memory") is True
 
@@ -257,7 +258,9 @@ class TestCorpusSearchHttpx:
             )
         )
         idx = _make_httpx_index(fake)
-        idx._datasets[("t-1", "memory", "service")] = "ds-1"  # bound memory dataset (binding: test_ragflow_dataset_binding)
+        idx._datasets[("t-1", "memory", "service")] = (
+            "ds-1"  # bound memory dataset (binding: test_ragflow_dataset_binding)
+        )
 
         assert idx.upsert_memory(tenant="t-1", event_id="evt-1", text="hello memory") is False
 

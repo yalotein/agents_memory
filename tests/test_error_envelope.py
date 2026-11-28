@@ -20,12 +20,10 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from extensions.memory.errors import MemoryError
+from agents_memory.memory.errors import MemoryError
 
-app_module = importlib.import_module("extensions.platform.app")
-error_handlers = importlib.import_module(
-    "extensions.platform.error_handlers"
-)
+app_module = importlib.import_module("agents_memory.platform.app")
+error_handlers = importlib.import_module("agents_memory.platform.error_handlers")
 create_app = app_module.create_app
 
 
@@ -59,6 +57,57 @@ def test_unexpected_error_returns_closed_envelope() -> None:
     assert error["request_id"] == response.headers["x-request-id"]
 
 
+def test_route_code_sees_the_request_id_it_answers_with() -> None:
+    """A sync route (threadpool) reads the id the response carries, so its log lines can name it."""
+    from agents_memory.memory.errors import REQUEST_ID
+
+    app = create_app()
+
+    @app.get("/_test_rid")
+    def _rid():
+        return {"rid": REQUEST_ID.get()}
+
+    response = TestClient(app).get("/_test_rid")
+    assert response.json()["rid"] == response.headers["x-request-id"] != "-"
+    assert REQUEST_ID.get() == "-"  # reset once the request is done
+
+
+def test_a_well_formed_inbound_request_id_names_the_request() -> None:
+    """The gateway sends its own id, so a fault the platform logs names the id the caller got back;
+    anything else is replaced and never reaches a log line."""
+    from agents_memory.memory.errors import REQUEST_ID
+
+    app = create_app()
+
+    @app.get("/_test_rid")
+    def _rid():
+        return {"rid": REQUEST_ID.get()}
+
+    client, sent = TestClient(app), "0b6f2b1e-8a43-4a51-9a3c-2f1d5c6e7a80"
+    response = client.get("/_test_rid", headers={"X-Request-ID": sent})
+    assert response.json()["rid"] == response.headers["x-request-id"] == sent
+    for bad in ("x\nmodel profile failed after retry", sent.upper(), "{" + sent + "}"):
+        response = client.get("/_test_rid", headers={"X-Request-ID": bad})
+        assert response.json()["rid"] == response.headers["x-request-id"] != bad
+
+
+def test_an_in_process_tool_call_gets_its_own_request_id() -> None:
+    """stdio MCP and local ``am`` have no HTTP middleware: _guard names the call, then resets."""
+    from agents_memory.auth.apikey import Identity
+    from agents_memory.memory.errors import REQUEST_ID
+    from agents_memory.memory.server_auth import _guard, acting_as
+
+    class Resolver:
+        def resolve_workspace(self, identity, workspace_id):
+            return identity
+
+    seen = []
+    with acting_as(Identity(tenant="u1", user="u1")):
+        _guard(Resolver(), lambda identity: seen.append(REQUEST_ID.get()) or {})
+        _guard(Resolver(), lambda identity: seen.append(REQUEST_ID.get()) or {})
+    assert "-" not in seen and seen[0] != seen[1] and REQUEST_ID.get() == "-"
+
+
 def test_unexpected_error_is_english_and_logs_no_import_warning(caplog) -> None:
     client = TestClient(_build_app(), raise_server_exceptions=False)
     with caplog.at_level(logging.WARNING):
@@ -70,15 +119,12 @@ def test_unexpected_error_is_english_and_logs_no_import_warning(caplog) -> None:
 
 
 def test_error_handlers_source_has_no_cjk_text() -> None:
-    # The only Chinese error text lives in extensions/memory/error_catalog.py.
+    # The only Chinese error text lives in agents_memory/memory/error_catalog.py.
     assert not re.search(r"[一-鿿]", Path(error_handlers.__file__).read_text())
 
 
 def test_unified_cache_is_deleted_and_hardening_is_wired() -> None:
-    assert (
-        importlib.util.find_spec("extensions.platform.unified_cache")
-        is None
-    )
+    assert importlib.util.find_spec("agents_memory.platform.unified_cache") is None
     app = create_app()
     assert app.state.wired_hardening == ["tracing", "rate_limit"]
     assert MemoryError in app.exception_handlers
@@ -93,10 +139,10 @@ from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import _OWNER_URL
 
-from extensions.memory import accounts, keymint
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
-from extensions.memory._repo_test_support import _OWNER_URL
+from agents_memory.memory import accounts, keymint
+from agents_memory.memory._dsn import APP_DSN_ENV, resolve_dsn
 
 try:
     _APP_URL = resolve_dsn(APP_DSN_ENV)
@@ -107,7 +153,7 @@ requires_db = pytest.mark.skipif(_APP_URL is None, reason="requires explicit loo
 
 @pytest.fixture
 def client(monkeypatch):
-    monkeypatch.delattr("extensions.platform.app._db_engine._engine", raising=False)
+    monkeypatch.delattr("agents_memory.platform.app._db_engine._engine", raising=False)
     return TestClient(create_app())
 
 
@@ -117,17 +163,25 @@ def account():
     with engine.begin() as conn:
         email = f"envelope-{_uuid.uuid4().hex[:10]}@example.com"
         user = accounts.create_account(conn, email=email, password="pw-0123456789")
-        key, _ = keymint.mint_key(conn, sub=user["user_id"], tenant=user["user_id"], user=user["user_id"])
-    yield SimpleNamespace(email=email, user_id=user["user_id"], headers={"Authorization": f"Bearer {key}"})
+        key, _ = keymint.mint_key(
+            conn, sub=user["user_id"], tenant=user["user_id"], user=user["user_id"]
+        )
+    yield SimpleNamespace(
+        email=email, user_id=user["user_id"], headers={"Authorization": f"Bearer {key}"}
+    )
     with engine.begin() as conn:
-        conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE sub = :u"), {"u": user["user_id"]})
-        conn.execute(sa.text("DELETE FROM agents_memory.accounts WHERE user_id = :u"), {"u": user["user_id"]})
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.api_keys WHERE sub = :u"), {"u": user["user_id"]}
+        )
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.accounts WHERE user_id = :u"), {"u": user["user_id"]}
+        )
     engine.dispose()
 
 
 @pytest.fixture
 def rate_limited_client(monkeypatch):
-    rate_limit = importlib.import_module("extensions.platform.rate_limit")
+    rate_limit = importlib.import_module("agents_memory.platform.rate_limit")
     original = rate_limit.MiddlewareConfig
     monkeypatch.setattr(rate_limit, "MiddlewareConfig", lambda: original(ip_limit_per_minute=1))
     return TestClient(create_app())
@@ -137,13 +191,21 @@ def rate_limited_client(monkeypatch):
 def test_validation_is_400_with_fields_and_no_values(client, account):
     r = client.post("/am/v1/teams", json={"name": {"k": "SECRET-123"}}, headers=account.headers)
     assert r.status_code == 400 and r.json()["error"]["code"] == "VALIDATION_ERROR"
-    assert r.json()["error"]["details"]["fields"][0]["field"] == "name" and "SECRET-123" not in r.text
+    assert (
+        r.json()["error"]["details"]["fields"][0]["field"] == "name" and "SECRET-123" not in r.text
+    )
 
 
 @requires_db
 def test_wrong_password_is_401_invalid_credentials(client, account):
-    r = client.post("/am/v1/auth/session", json={"email": account.email, "password": "wrong-password-1"})
-    assert r.status_code == 401 and r.json()["error"]["code"] == "INVALID_CREDENTIALS" and account.email not in r.text
+    r = client.post(
+        "/am/v1/auth/session", json={"email": account.email, "password": "wrong-password-1"}
+    )
+    assert (
+        r.status_code == 401
+        and r.json()["error"]["code"] == "INVALID_CREDENTIALS"
+        and account.email not in r.text
+    )
 
 
 def test_zh_accept_language_401(client):
@@ -155,8 +217,8 @@ def test_zh_accept_language_401(client):
 
 
 def test_rate_limited_code(rate_limited_client):  # ip limit 1/min
-    rate_limited_client.get("/health")
-    r = rate_limited_client.get("/health")
+    rate_limited_client.get("/no-such-route")  # /health is exempt from limits since MCQ-01
+    r = rate_limited_client.get("/no-such-route")
     assert r.status_code == 429 and r.json()["error"]["code"] == "RATE_LIMITED"
     assert "legacy_code" not in r.json()["error"]["details"]
     assert r.json()["error"]["request_id"] == r.headers["x-request-id"]
@@ -171,7 +233,7 @@ def test_unknown_route_and_method_keep_404_and_405(client):
 def test_only_connectivity_db_errors_are_store_unavailable():
     import sqlalchemy as sa
 
-    from extensions.platform.error_handlers import classify
+    from agents_memory.platform.error_handlers import classify
 
     dead = sa.exc.OperationalError("SELECT 1", {}, Exception("connection refused"))
     bad = sa.exc.DataError("SELECT 1", {}, Exception("invalid input syntax for type uuid"))

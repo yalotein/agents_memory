@@ -12,10 +12,10 @@ import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-from extensions.memory import accounts, mail
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
-from extensions.platform import app as app_module
-from extensions.platform.app import create_app
+from agents_memory.memory import accounts, mail
+from agents_memory.memory._dsn import APP_DSN_ENV, resolve_dsn
+from agents_memory.platform import app as app_module
+from agents_memory.platform.app import create_app
 from scripts.acceptance.stack import free_port
 
 try:
@@ -42,7 +42,10 @@ def emails():
     eng = sa.create_engine(_APP_URL)
     with eng.begin() as c:
         c.execute(sa.text("DELETE FROM agents_memory.accounts WHERE email = ANY(:e)"), {"e": made})
-        c.execute(sa.text("DELETE FROM agents_memory.auth_mail_log WHERE email_norm = ANY(:e)"), {"e": made})
+        c.execute(
+            sa.text("DELETE FROM agents_memory.auth_mail_log WHERE email_norm = ANY(:e)"),
+            {"e": made},
+        )
     eng.dispose()
 
 
@@ -86,8 +89,10 @@ def test_throttle_sets_retry_after(client, emails):
 
 
 def test_store_down_is_503(client, monkeypatch):
-    dead = sa.create_engine(sa.engine.make_url(_APP_URL).set(host="127.0.0.1", port=free_port()),
-                            connect_args={"connect_timeout": 2})
+    dead = sa.create_engine(
+        sa.engine.make_url(_APP_URL).set(host="127.0.0.1", port=free_port()),
+        connect_args={"connect_timeout": 2},
+    )
     monkeypatch.setitem(vars(app_module._db_engine), "_engine", dead)
     r = _sign_in(client, "someone@example.invalid", PW)
     dead.dispose()

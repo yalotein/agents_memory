@@ -48,25 +48,43 @@ class _NoDatasets(mod.RAGFlowConnector):
 
 def test_descriptions_carry_no_dataset_list():
     tools = asyncio.run(inspect.unwrap(mod.list_tools)(connector=_NoFetch(), api_key="k"))
-    assert [t.name for t in tools] == ["ragflow_retrieval", "ragflow_list_datasets", "ragflow_list_chats"]
+    assert [t.name for t in tools] == [
+        "ragflow_retrieval",
+        "ragflow_list_datasets",
+        "ragflow_list_chats",
+    ]
 
 
 def test_retrieval_schema_is_trimmed():
     tools = asyncio.run(inspect.unwrap(mod.list_tools)(connector=_NoFetch(), api_key="k"))
     schema = tools[0].inputSchema
-    assert set(schema["properties"]) == {"question", "dataset_ids", "document_ids", "top_k", "similarity_threshold"}
+    assert set(schema["properties"]) == {
+        "question",
+        "dataset_ids",
+        "document_ids",
+        "top_k",
+        "similarity_threshold",
+    }
     assert schema["required"] == ["question"] and schema["properties"]["top_k"]["default"] == 5
 
 
 def test_top_k_maps_to_result_count():
     rec = _RecordingConnector()
-    asyncio.run(inspect.unwrap(mod.call_tool)("ragflow_retrieval", {"question": "q", "top_k": 5}, connector=rec, api_key="k"))
+    asyncio.run(
+        inspect.unwrap(mod.call_tool)(
+            "ragflow_retrieval", {"question": "q", "top_k": 5}, connector=rec, api_key="k"
+        )
+    )
     assert (rec.kwargs["page_size"], rec.kwargs["top_k"]) == (5, 1024)
 
 
 def test_errors_are_plain_text():
     with pytest.raises(Exception) as e:
-        asyncio.run(inspect.unwrap(mod.call_tool)("ragflow_retrieval", {"question": "q"}, connector=_NoDatasets(), api_key="k"))
+        asyncio.run(
+            inspect.unwrap(mod.call_tool)(
+                "ragflow_retrieval", {"question": "q"}, connector=_NoDatasets(), api_key="k"
+            )
+        )
     assert str(e.value) == "No accessible datasets found."
 
 

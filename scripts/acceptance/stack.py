@@ -18,36 +18,103 @@ from typing import Any, Literal
 
 import httpx
 
-from scripts.acceptance.kit import ROOT, Ctx, assert_loopback_qa
+from scripts.acceptance.kit import ROOT, Ctx, assert_loopback_qa, started_at
 
 # NO_PROXY keeps loopback calls direct: without it httpx on macOS uses the system proxy.
 ALWAYS = frozenset({"PATH", "HOME", "LANG", "NO_PROXY", "no_proxy"})
 # The platform provisions workspace tenants (P10-5) with the operator's embedding profile. The
 # DashScope embedding names are allowlisted here; chat-model names still need ``llm=True``.
-TENANT_NAMES = frozenset({"AM_RAGFLOW_TOKEN_KEYS", "AM_RAGFLOW_TENANT_SALT", "RAGFLOW_PROVISIONER_EMAIL",
-                          "RAGFLOW_PROVISIONER_PASSWORD", "RAGFLOW_ADMIN_URL", "RAGFLOW_EMBED_PROVIDER",
-                          "DASHSCOPE_BASE_URL", "DASHSCOPE_API_KEY", "DASHSCOPE_EMBED_MODEL"})
+TENANT_NAMES = frozenset(
+    {
+        "AM_RAGFLOW_TOKEN_KEYS",
+        "AM_RAGFLOW_TENANT_SALT",
+        "RAGFLOW_PROVISIONER_EMAIL",
+        "RAGFLOW_PROVISIONER_PASSWORD",
+        "RAGFLOW_ADMIN_URL",
+        "RAGFLOW_EMBED_PROVIDER",
+        "DASHSCOPE_BASE_URL",
+        "DASHSCOPE_API_KEY",
+        "DASHSCOPE_EMBED_MODEL",
+    }
+)
 CHILD_KINDS: dict[str, frozenset[str]] = {
-    "platform": frozenset({"AGENTS_MEMORY_DSN", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY",
-                           "AGENTS_MEMORY_AGENT_MODE", "AGENTS_MEMORY_AGENT_DEADLINE_S",
-                           "A2A_WEB_PEERS_JSON", "A2A_WEB_CALLER_ID", "AGENT_PORT", "AGENT_HOST"}) | TENANT_NAMES,
-    "gateway": frozenset({"AGENTS_MEMORY_DSN", "AM_PLATFORM_URL", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY",
-                          "AM_RAGFLOW_WEB_DIST", "AM_COOKIE_SECURE", "AM_RAGFLOW_TOKEN_KEYS"}),
-    "stdio": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY"}),
-    "cli": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "AGENTS_MEMORY_ORCHESTRATOR_URL",
-                      "AM_PROFILE", "AM_WORKSPACE", "AM_LANG", "XDG_CONFIG_HOME"}),
+    "platform": frozenset(
+        {
+            "AGENTS_MEMORY_DSN",
+            "RAGFLOW_BASE_URL",
+            "RAGFLOW_API_KEY",
+            "AGENTS_MEMORY_AGENT_MODE",
+            "AGENTS_MEMORY_AGENT_DEADLINE_S",
+            "A2A_WEB_PEERS_JSON",
+            "A2A_WEB_CALLER_ID",
+            "AGENT_PORT",
+            "AGENT_HOST",
+        }
+    )
+    | TENANT_NAMES,
+    "gateway": frozenset(
+        {
+            "AGENTS_MEMORY_DSN",
+            "AM_PLATFORM_URL",
+            "RAGFLOW_BASE_URL",
+            "RAGFLOW_API_KEY",
+            "AM_RAGFLOW_WEB_DIST",
+            "AM_COOKIE_SECURE",
+            "AM_RAGFLOW_TOKEN_KEYS",
+        }
+    ),
+    "stdio": frozenset(
+        {"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY"}
+    ),
+    "cli": frozenset(
+        {
+            "AGENTS_MEMORY_DSN",
+            "AGENTS_MEMORY_API_KEY",
+            "AGENTS_MEMORY_ORCHESTRATOR_URL",
+            "AM_PROFILE",
+            "AGENTS_MEMORY_WORKSPACE_ID",
+            "AM_WORKSPACE",
+            "AM_LANG",
+            "XDG_CONFIG_HOME",
+        }
+    ),
     # move_projections and ragflow_tenants_cli run over the maintenance DSN (am_maint, else the
     # owner DSN) and route active workspaces through their own tenants.
-    "maintenance": frozenset({"AGENTS_MEMORY_MAINT_DSN", "AGENTS_MEMORY_MIGRATE_DSN", "RAGFLOW_BASE_URL",
-                              "RAGFLOW_API_KEY"}) | TENANT_NAMES,
+    "maintenance": frozenset(
+        {
+            "AGENTS_MEMORY_MAINT_DSN",
+            "AGENTS_MEMORY_MIGRATE_DSN",
+            "RAGFLOW_BASE_URL",
+            "RAGFLOW_API_KEY",
+        }
+    )
+    | TENANT_NAMES,
     # The selftest mints and removes its throwaway key over the owner DSN (P12-5).
-    "skill": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_MIGRATE_DSN", "AGENTS_MEMORY_API_KEY",
-                        "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY"}),
+    "skill": frozenset(
+        {
+            "AGENTS_MEMORY_DSN",
+            "AGENTS_MEMORY_MIGRATE_DSN",
+            "AGENTS_MEMORY_API_KEY",
+            "RAGFLOW_BASE_URL",
+            "RAGFLOW_API_KEY",
+        }
+    ),
     # Docker client knobs (not secrets) let the old host Compose build through a shim;
     # USER is needed by the Docker Desktop credential helper.
-    "fleet": frozenset({"A2A_ALPHA_KEY", "A2A_BETA_KEY", "A2A_GAMMA_KEY", "A2A_WEB_KEY",
-                        "A2A_FLEET_PG_PASSWORD", "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_BUILDKIT",
-                        "COMPOSE_BAKE", "USER"}),
+    "fleet": frozenset(
+        {
+            "A2A_ALPHA_KEY",
+            "A2A_BETA_KEY",
+            "A2A_GAMMA_KEY",
+            "A2A_WEB_KEY",
+            "A2A_FLEET_PG_PASSWORD",
+            "DOCKER_HOST",
+            "DOCKER_CONFIG",
+            "DOCKER_BUILDKIT",
+            "COMPOSE_BAKE",
+            "USER",
+        }
+    ),
 }
 LLM_PREFIXES = ("OPENAI_", "RAGFLOW_LLM_", "DASHSCOPE_")
 LLM_NAMES = frozenset({"AGENTS_MEMORY_RECALL_MODEL"})
@@ -87,8 +154,9 @@ def _is_llm(name: str) -> bool:
     return name in LLM_NAMES or name.startswith(LLM_PREFIXES)
 
 
-def child_env(kind: str, overrides: Mapping[str, str], *, base: Mapping[str, str],
-              llm: bool = False) -> dict[str, str]:
+def child_env(
+    kind: str, overrides: Mapping[str, str], *, base: Mapping[str, str], llm: bool = False
+) -> dict[str, str]:
     """The allowlisted environment for one child kind; LLM names pass only with ``llm=True``."""
     allowed = CHILD_KINDS[kind] | ALWAYS
     env = {k: v for k, v in base.items() if v and (k in allowed or (llm and _is_llm(k)))}
@@ -96,9 +164,15 @@ def child_env(kind: str, overrides: Mapping[str, str], *, base: Mapping[str, str
     return env
 
 
-def preflight_problems(*, applied: set[str], files: set[str], projections: Mapping[str, int],
-                       ragflow: Mapping[str, Any], env: Mapping[str, str],
-                       tenancy: Mapping[str, Any] | None = None) -> list[str]:
+def preflight_problems(
+    *,
+    applied: set[str],
+    files: set[str],
+    projections: Mapping[str, int],
+    ragflow: Mapping[str, Any],
+    env: Mapping[str, str],
+    tenancy: Mapping[str, Any] | None = None,
+) -> list[str]:
     """One line per gap between the stack and a runnable suite; never includes a value.
 
     ``tenancy`` (the facts of :func:`_tenancy`) is ``None`` when the tenancy names are unset.
@@ -106,14 +180,20 @@ def preflight_problems(*, applied: set[str], files: set[str], projections: Mappi
     problems = []
     if tenancy is not None:
         if tenancy.get("admin_ping") != 0:
-            problems.append("RAGFlow admin server GET /api/v1/admin/ping on RAGFLOW_ADMIN_URL did not answer code 0")
+            problems.append(
+                "RAGFlow admin server GET /api/v1/admin/ping on RAGFLOW_ADMIN_URL did not answer code 0"
+            )
         if not tenancy.get("configured"):
-            problems.append("RagflowTenants.from_env is None (AM_RAGFLOW_TOKEN_KEYS or AM_RAGFLOW_TENANT_SALT)")
+            problems.append(
+                "RagflowTenants.from_env is None (AM_RAGFLOW_TOKEN_KEYS or AM_RAGFLOW_TENANT_SALT)"
+            )
         if tenancy.get("migrating") != 0:
             problems.append("ragflow_tenants_cli status --json does not report migrating == 0")
     if applied != files:
-        problems.append(f"applied migrations differ from the shipped set (missing {len(files - applied)},"
-                        f" unexpected {len(applied - files)})")
+        problems.append(
+            f"applied migrations differ from the shipped set (missing {len(files - applied)},"
+            f" unexpected {len(applied - files)})"
+        )
     over = [k for k in ("moved", "deleted_stale", "failures") if projections.get(k, 0) > 0]
     if over:
         problems.append("move_projections --json reports pending work: " + ", ".join(over))
@@ -137,7 +217,7 @@ def preflight_problems(*, applied: set[str], files: set[str], projections: Mappi
 
 
 def _applied(env: Mapping[str, str]) -> set[str] | None:
-    from extensions.memory import db
+    from agents_memory.memory import db
 
     dsn = env.get("AGENTS_MEMORY_DSN", "")
     try:
@@ -155,9 +235,15 @@ def _applied(env: Mapping[str, str]) -> set[str] | None:
 
 def _projections(env: Mapping[str, str]) -> dict[str, int] | None:
     try:
-        proc = subprocess.run([sys.executable, "-m", "extensions.memory.move_projections", "--json"],
-                              cwd=ROOT, env=child_env("maintenance", {}, base=env), capture_output=True,
-                              text=True, timeout=120, check=False)
+        proc = subprocess.run(
+            [sys.executable, "-m", "agents_memory.memory.move_projections", "--json"],
+            cwd=ROOT,
+            env=child_env("maintenance", {}, base=env),
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
         return json.loads(proc.stdout.strip().splitlines()[-1])
     except (subprocess.TimeoutExpired, IndexError, ValueError):
         return None
@@ -165,8 +251,8 @@ def _projections(env: Mapping[str, str]) -> dict[str, int] | None:
 
 def _tenancy(env: Mapping[str, str]) -> dict[str, Any] | None:
     """Admin ping code, whether tenants are configured and the ``migrating`` count; ``None`` when unused."""
-    from extensions.memory.ragflow_admin import DEFAULT_ADMIN_URL
-    from extensions.memory.token_vault import TokenVault
+    from agents_memory.memory.ragflow_admin import DEFAULT_ADMIN_URL
+    from agents_memory.memory.token_vault import TokenVault
 
     if not any(env.get(n) for n in ("RAGFLOW_PROVISIONER_EMAIL", "AM_RAGFLOW_TOKEN_KEYS")):
         return None
@@ -177,13 +263,21 @@ def _tenancy(env: Mapping[str, str]) -> dict[str, Any] | None:
     except (httpx.HTTPError, ValueError, AttributeError):
         pass
     try:
-        facts["configured"] = TokenVault.from_env(env) is not None and bool(env.get("AM_RAGFLOW_TENANT_SALT"))
+        facts["configured"] = TokenVault.from_env(env) is not None and bool(
+            env.get("AM_RAGFLOW_TENANT_SALT")
+        )
     except ValueError:  # a malformed key ring
         pass
     try:
-        proc = subprocess.run([sys.executable, "-m", "extensions.memory.ragflow_tenants_cli", "status", "--json"],
-                              cwd=ROOT, env=child_env("maintenance", {}, base=env), capture_output=True, text=True,
-                              timeout=60, check=False)
+        proc = subprocess.run(
+            [sys.executable, "-m", "agents_memory.memory.ragflow_tenants_cli", "status", "--json"],
+            cwd=ROOT,
+            env=child_env("maintenance", {}, base=env),
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
         facts["migrating"] = json.loads(proc.stdout.strip().splitlines()[-1]).get("migrating")
     except (subprocess.TimeoutExpired, IndexError, ValueError, AttributeError):
         pass
@@ -196,24 +290,24 @@ def _ragflow(env: Mapping[str, str]) -> dict[str, Any]:
     facts: dict[str, Any] = {"ping": None, "datasets_code": None, "embedding": ""}
     try:
         facts["ping"] = httpx.get(f"{base}/api/v1/system/ping", timeout=10).text.strip()
-        body = httpx.get(f"{base}/api/v1/datasets", params={"page_size": 1}, headers=auth, timeout=10).json()
+        body = httpx.get(
+            f"{base}/api/v1/datasets", params={"page_size": 1}, headers=auth, timeout=10
+        ).json()
         facts["datasets_code"] = body.get("code")
         models = httpx.get(f"{base}/api/v1/models/default", headers=auth, timeout=10).json()
         rows = ((models.get("data") or {}).get("models") or []) if isinstance(models, dict) else []
-        facts["embedding"] = next((m.get("model_name") or "" for m in rows
-                                   if m.get("model_type") == "embedding"), "")
+        facts["embedding"] = next(
+            (m.get("model_name") or "" for m in rows if m.get("model_type") == "embedding"), ""
+        )
     except (httpx.HTTPError, ValueError, AttributeError):
         pass
     return facts
 
 
-RLS_ROLES_SQL = ("SELECT row_security_active('agents_memory.memories'), "
-                 "(SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user)")
-
-
 def check_rls_roles(app_dsn: str, owner_dsn: str) -> list[str]:
     """Empty when RLS binds the app role and not the owner (0019 applied, kill switch not pulled)."""
-    from extensions.memory import db
+    from agents_memory.memory import db
+    from agents_memory.memory.rls import RLS_ROLES_SQL
 
     facts: dict[str, tuple[bool, bool] | None] = {}
     for name, dsn in (("app", app_dsn), ("owner", owner_dsn)):
@@ -226,19 +320,25 @@ def check_rls_roles(app_dsn: str, owner_dsn: str) -> list[str]:
                 engine.dispose()
         except Exception:  # one problem line; the detail could carry a DSN
             facts[name] = None
-    problems = [f"RLS role check could not query the {n} DSN" for n, f in facts.items() if f is None]
+    problems = [
+        f"RLS role check could not query the {n} DSN" for n, f in facts.items() if f is None
+    ]
     if facts["app"] and not facts["app"][0]:
-        problems.append("row-level security is not active for AGENTS_MEMORY_DSN on agents_memory.memories")
+        problems.append(
+            "row-level security is not active for AGENTS_MEMORY_DSN on agents_memory.memories"
+        )
     if facts["app"] and facts["app"][1]:
         problems.append("the AGENTS_MEMORY_DSN role has BYPASSRLS")
     if facts["owner"] and facts["owner"][0]:
-        problems.append("row-level security is active for AGENTS_MEMORY_MIGRATE_DSN (owner) on agents_memory.memories")
+        problems.append(
+            "row-level security is active for AGENTS_MEMORY_MIGRATE_DSN (owner) on agents_memory.memories"
+        )
     return problems
 
 
 def preflight(env: Mapping[str, str]) -> dict:
     """Read-only checks of the database, projections, RAGFlow and deploy prerequisites."""
-    from extensions.memory.migrate import _discover
+    from agents_memory.memory.migrate import _discover
     from scripts.platform_deploy import check_prerequisites
 
     problems: list[str] = []
@@ -251,8 +351,14 @@ def preflight(env: Mapping[str, str]) -> dict:
     if projections is None:
         problems.append("move_projections --json did not report a summary")
         projections = {}
-    problems += preflight_problems(applied=applied, files=files, projections=projections,
-                                   ragflow=_ragflow(env), env=env, tenancy=_tenancy(env))
+    problems += preflight_problems(
+        applied=applied,
+        files=files,
+        projections=projections,
+        ragflow=_ragflow(env),
+        env=env,
+        tenancy=_tenancy(env),
+    )
     if env.get("AGENTS_MEMORY_DSN") and env.get("AGENTS_MEMORY_MIGRATE_DSN"):
         problems += check_rls_roles(env["AGENTS_MEMORY_DSN"], env["AGENTS_MEMORY_MIGRATE_DSN"])
     errors, _warnings = check_prerequisites(ROOT, env, None, native=True)
@@ -266,14 +372,17 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
-def _boot(ctx: Ctx, name: str, argv: list[str], env: dict[str, str], port: int,
-          health: str) -> tuple[subprocess.Popen, str]:
+def _boot(
+    ctx: Ctx, name: str, argv: list[str], env: dict[str, str], port: int, health: str
+) -> tuple[subprocess.Popen, str]:
     url = f"http://127.0.0.1:{port}"
     log = ctx.run_dir / f"{name}-{port}.log"
     log.touch(mode=0o600)
     with log.open("ab") as out:
         proc = subprocess.Popen(argv, cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT)
-    ctx.registry.add_process(name, proc.pid, started_at(proc.pid))  # cleanup --resume stops it after a kill -9
+    ctx.registry.add_process(
+        name, proc.pid, started_at(proc.pid)
+    )  # cleanup --resume stops it after a kill -9
     deadline = time.monotonic() + READY_TIMEOUT_S
     while time.monotonic() < deadline and proc.poll() is None:
         try:
@@ -286,28 +395,46 @@ def _boot(ctx: Ctx, name: str, argv: list[str], env: dict[str, str], port: int,
     raise RuntimeError(f"{name} on port {port} did not answer {health} (see {log.name})")
 
 
-def boot_platform(ctx: Ctx, env: Mapping[str, str], *, llm: bool = False) -> tuple[subprocess.Popen, str]:
+def boot_platform(
+    ctx: Ctx, env: Mapping[str, str], *, llm: bool = False
+) -> tuple[subprocess.Popen, str]:
     """Start the platform on a free loopback port; waits up to 30 s for /ready."""
     port = free_port()
-    child = child_env("platform", {"AGENT_PORT": str(port), "AGENT_HOST": "127.0.0.1", **SUITE_RATE_LIMITS},
-                      base=env, llm=llm)
-    return _boot(ctx, "platform", [sys.executable, "-m", "extensions.platform"],
-                 child, port, "/ready")
+    child = child_env(
+        "platform",
+        {"AGENT_PORT": str(port), "AGENT_HOST": "127.0.0.1", **SUITE_RATE_LIMITS},
+        base=env,
+        llm=llm,
+    )
+    return _boot(
+        ctx, "platform", [sys.executable, "-m", "agents_memory.platform"], child, port, "/ready"
+    )
 
 
-def boot_gateway(ctx: Ctx, platform_url: str, env: Mapping[str, str]) -> tuple[subprocess.Popen, str]:
+def boot_gateway(
+    ctx: Ctx, platform_url: str, env: Mapping[str, str]
+) -> tuple[subprocess.Popen, str]:
     """Start the gateway on a free loopback port in front of ``platform_url``; waits for /healthz."""
     port = free_port()
-    argv = [sys.executable, "-m", "uvicorn", "--factory", "extensions.platform.gateway.app:create_app",
-            "--host", "127.0.0.1", "--port", str(port)]
-    return _boot(ctx, "gateway", argv, child_env("gateway", {"AM_PLATFORM_URL": platform_url}, base=env),
-                 port, "/healthz")
-
-
-def started_at(pid: int) -> str:
-    """The process start time as ``ps`` prints it; empty when the pid is gone."""
-    out = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, check=False)
-    return out.stdout.strip()
+    argv = [
+        sys.executable,
+        "-m",
+        "uvicorn",
+        "--factory",
+        "agents_memory.platform.gateway.app:create_app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(port),
+    ]
+    return _boot(
+        ctx,
+        "gateway",
+        argv,
+        child_env("gateway", {"AM_PLATFORM_URL": platform_url}, base=env),
+        port,
+        "/healthz",
+    )
 
 
 def stop(proc: subprocess.Popen) -> None:
@@ -322,15 +449,26 @@ def stop(proc: subprocess.Popen) -> None:
 
 def fleet_preexisting(env: Mapping[str, str]) -> bool:
     """True when any ``test_*`` container exists (or the container list is unreadable)."""
-    names = subprocess.run(["docker", "ps", "-a", "--format", "{{.Names}}"], env=child_env("fleet", {}, base=env),
-                           capture_output=True, text=True, check=False)
+    names = subprocess.run(
+        ["docker", "ps", "-a", "--format", "{{.Names}}"],
+        env=child_env("fleet", {}, base=env),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     return names.returncode != 0 or any(re.match(r"test_", n) for n in names.stdout.split())
 
 
 def fleet(action: Literal["up", "down"], env: Mapping[str, str]) -> bool:
     """Bring the A2A test fleet up (refused while any ``test_*`` container exists) or down."""
-    compose = ["docker", "compose", "--env-file", str(ROOT / "secrets.env"), "-f",
-               str(ROOT / "deploy/docker-compose.test.yml")]
+    compose = [
+        "docker",
+        "compose",
+        "--env-file",
+        str(ROOT / "secrets.env"),
+        "-f",
+        str(ROOT / "deploy/docker-compose.test.yml"),
+    ]
     child = child_env("fleet", {}, base=env)
     if action == "up":
         if fleet_preexisting(env):
@@ -338,4 +476,6 @@ def fleet(action: Literal["up", "down"], env: Mapping[str, str]) -> bool:
         argv = [*compose, "up", "-d", "--build"]
     else:
         argv = [*compose, "down", "-v"]
-    return subprocess.run(argv, cwd=ROOT, env=child, capture_output=True, check=False).returncode == 0
+    return (
+        subprocess.run(argv, cwd=ROOT, env=child, capture_output=True, check=False).returncode == 0
+    )

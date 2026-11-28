@@ -32,7 +32,7 @@ services:
   agent-alpha:
     build:
       context: ..
-      dockerfile: extensions/testing/demo_agent/Dockerfile
+      dockerfile: agents_memory/testing/demo_agent/Dockerfile
     container_name: test_agent_alpha
     hostname: agent-alpha
     ports:
@@ -75,7 +75,7 @@ services:
   agent-beta:
     build:
       context: ..
-      dockerfile: extensions/testing/demo_agent/Dockerfile
+      dockerfile: agents_memory/testing/demo_agent/Dockerfile
     container_name: test_agent_beta
     hostname: agent-beta
     ports:
@@ -118,7 +118,7 @@ services:
   agent-gamma:
     build:
       context: ..
-      dockerfile: extensions/testing/demo_agent/Dockerfile
+      dockerfile: agents_memory/testing/demo_agent/Dockerfile
     container_name: test_agent_gamma
     hostname: agent-gamma
     ports:
@@ -175,7 +175,7 @@ services:
     # compose network (agents via DATABASE_URL); nothing on the host needs it.
     volumes:
       - test_postgres_data:/var/lib/postgresql/data
-      - ../extensions/testing/demo_agent/sql:/docker-entrypoint-initdb.d:ro
+      - ../agents_memory/testing/demo_agent/sql:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres"]
       interval: 10s

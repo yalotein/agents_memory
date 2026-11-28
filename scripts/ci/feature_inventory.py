@@ -34,7 +34,7 @@ def entry(category: str, name: str, source: str, dependency: str) -> dict:
 
 def source_inventory(root: Path = ROOT) -> list[dict]:
     result = []
-    server = "extensions/memory/server.py"
+    server = "agents_memory/memory/server.py"
     tree = ast.parse((root / server).read_text())
     for node in tree.body:
         if (
@@ -49,13 +49,13 @@ def source_inventory(root: Path = ROOT) -> list[dict]:
                 result.append(entry("mcp", name, server, dependency))
 
     for api in [
-        "extensions/platform/app.py",
+        "agents_memory/platform/app.py",
         *(
-            f"extensions/platform/app_routes_{name}.py"
+            f"agents_memory/platform/app_routes_{name}.py"
             for name in ("auth", "agent", "keys", "teams", "invites")
         ),
-        "extensions/platform/a2a_web.py",
-        "extensions/memory/web_api.py",
+        "agents_memory/platform/a2a_web.py",
+        "agents_memory/memory/web_api.py",
     ]:
         for node in ast.walk(ast.parse((root / api).read_text())):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -154,7 +154,7 @@ def source_inventory(root: Path = ROOT) -> list[dict]:
 
 
 def cli_inventory() -> list[dict]:
-    from extensions.memory.cli import build_parser as _parser
+    from agents_memory.memory.cli import build_parser as _parser
 
     result = []
 
@@ -165,7 +165,7 @@ def cli_inventory() -> list[dict]:
                 entry(
                     "cli",
                     command,
-                    "extensions/memory/cli/tree.py",
+                    "agents_memory/memory/cli/tree.py",
                     "Postgres; authenticated HTTP for account broker; remote transport to verify",
                 )
             )
@@ -196,7 +196,8 @@ def advertised_web_inventory() -> list[dict]:
         "full-agent": "Model-backed agent reasoning and persistent memory; deterministic echo is insufficient",
         "a2a": "Multi-agent authenticated skill/chat execution and boundary failures",
         "local-install": "Fresh isolated Linux x86_64 self-hosted deployment using published instructions",
-        "remote-install": "Linux backend/data; client needs no backend/database; authenticated private access; measured resource budget",
+        "remote-install": "Linux backend/data; client needs no backend/database; authenticated "
+        "private access; measured resource budget",
     }
     return [
         entry("advertised", name, "README.md; docs/README_zh.md", description)

@@ -32,7 +32,7 @@ From 0.3.0, Postgres enforces workspace isolation for `am_app`. Two migrations d
 What the policies cover and what they do not:
 [Isolation enforcement](../architecture/team-shared-memory.md#isolation-enforcement).
 Migration details:
-[migrations README](../../extensions/memory/migrations/README.md#0019-enable-and-kill-switch).
+[migrations README](../../agents_memory/memory/migrations/README.md#0019-enable-and-kill-switch).
 
 ## Maintenance role
 
@@ -41,9 +41,10 @@ It owns nothing and cannot run DDL.
 
 These jobs connect over `AGENTS_MEMORY_MAINT_DSN`, and fall back to the owner DSN when it is
 unset: the retention job, `move_projections`, `ragflow_tenants_cli`, `ragflow_migrate`,
-`ragflow_migrate_chats` and the acceptance cleanup.
+`ragflow_migrate_chats` and the acceptance cleanup. The product jobs log a warning each time
+they fall back.
 
-`python -m extensions.memory.provision` creates the role and its grants when
+`python -m agents_memory.memory.provision` creates the role and its grants when
 `AM_MAINT_PASSWORD` is set. It is idempotent, so re-run it after every upgrade. Granting
 `BYPASSRLS` needs a superuser owner DSN (on Postgres 16+, an owner that holds `BYPASSRLS` is
 enough).
@@ -73,10 +74,10 @@ Do this in one maintenance window.
 
 1. Run the [preflight](#preflight-legacy-keys). It must print `0`.
 2. Apply the inert migration with the owner DSN:
-   `python -m extensions.memory.migrate --to 0018_rls_prepare.sql`. 0018 changes no
+   `python -m agents_memory.memory.migrate --to 0018_rls_prepare.sql`. 0018 changes no
    behavior, so the running build keeps working.
 3. Deploy this build and restart the platform and the gateway.
-4. Run `python -m extensions.memory.migrate`. It applies `0019_rls_enable.sql`.
+4. Run `python -m agents_memory.memory.migrate`. It applies `0019_rls_enable.sql`.
 5. Smoke test. User A's `recall_memory` returns A's note, and user B's returns `[]`. A opens a
    workspace dataset through the gateway. Then run
    `psql "$AGENTS_MEMORY_DSN" -Atc "select count(*) from agents_memory.memories"`. It should
@@ -96,14 +97,19 @@ To turn RLS off, roll back 0019 by hand over the owner DSN. No restart and no re
 needed:
 
 ```bash
-psql "$AGENTS_MEMORY_MIGRATE_DSN" -v ON_ERROR_STOP=1 -1 -f extensions/memory/migrations/rollback/0019_rls_enable.down.sql
+psql "$AGENTS_MEMORY_MIGRATE_DSN" -v ON_ERROR_STOP=1 -1 -f agents_memory/memory/migrations/rollback/0019_rls_enable.down.sql
 ```
 
 This disables row-level security on every table and deletes the 0019 `schema_migrations` row.
 `am_set_context` stops checking membership. The application's own checks keep working: the
 live principal and the `KeyResolver` membership check on every request.
 
-To turn RLS back on, run `python -m extensions.memory.migrate`.
+With RLS off, the platform's `GET /ready` answers `503` with `details.reason` `rls_inactive`
+(it also does when the `AGENTS_MEMORY_DSN` role has `BYPASSRLS`), so a load balancer stops
+sending traffic. To keep serving while the switch is pulled, set `AM_RLS_OPTIONAL=1` on the
+platform and remove it when RLS is back.
+
+To turn RLS back on, run `python -m agents_memory.memory.migrate`.
 `scripts/ci/run_memory_gates.sh` rehearses this round trip on every gate run.
 
 ## Troubleshooting
@@ -129,11 +135,12 @@ psql "$AGENTS_MEMORY_MIGRATE_DSN" -Atc "select count(*) from agents_memory.claim
 
 ### Operator inventory
 
-The local CLI sets a checked context for each identity, so a view across all teams must run
-over the owner DSN:
+The local CLI sets a checked context for each identity, so `am --profile local --as <user>
+teams list` shows that user's own teams, as the API does. The view across all teams is an
+operator command that reads `AGENTS_MEMORY_MIGRATE_DSN` (the owner DSN):
 
 ```bash
-AGENTS_MEMORY_DSN="$AGENTS_MEMORY_MIGRATE_DSN" am --profile local --as <owner> teams list
+am admin teams list
 ```
 
 The acceptance preflight (`scripts/acceptance/run.sh --preflight`) also stops with exit 1 when

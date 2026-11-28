@@ -11,8 +11,8 @@ You do not need email to get started. With `MAIL_BACKEND=none` no email is sent,
 operator prints a one-time link instead and passes it on:
 `am accounts link <email> --purpose reset`.
 
-The mail code is in `extensions/memory/mail.py`. Links and rate limits are in
-`extensions/memory/auth_links.py`.
+The mail code is in `agents_memory/memory/mail.py`. Links and rate limits are in
+`agents_memory/memory/auth_links.py`.
 
 ## What goes in `secrets.env`
 
@@ -22,6 +22,7 @@ The mail code is in `extensions/memory/mail.py`. Links and rate limits are in
 | `MAIL_FROM` | `"agents-memory <noreply@your-domain.example>"` | Not secret. Quote it: `<` and `>` are shell metacharacters. The domain must be verified in Resend |
 | `RESEND_API_KEY` | The `re_...` key | Secret |
 | `AM_PUBLIC_URL` | Public Workbench base URL (the gateway) | Not secret. Emailed links start with it |
+| `AM_AUTH_LINK_BASE` | Optional: the origin of the app that answers the links (agents-debate) | Not secret. When set, emailed links start with it instead of `AM_PUBLIC_URL` |
 
 ## Set up Resend
 
@@ -45,7 +46,7 @@ The mail code is in `extensions/memory/mail.py`. Links and rate limits are in
    address, which always accepts mail:
 
    ```bash
-   bash -c 'set -a; . ./secrets.env; .venv/bin/python -m extensions.memory.mail --test-send delivered@resend.dev'
+   bash -c 'set -a; . ./secrets.env; .venv/bin/python -m agents_memory.memory.mail --test-send delivered@resend.dev'
    # expected: sent via resend
    ```
 

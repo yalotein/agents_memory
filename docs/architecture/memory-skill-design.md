@@ -4,16 +4,16 @@ This page records why the agents-memory Skill for Claude Code is built the way i
 it before you change the Skill or its fallback CLI.
 
 The Skill lives at
-[`extensions/claude-code-skills/agents-memory/`](../../extensions/claude-code-skills/agents-memory/README.md):
-[`SKILL.md`](../../extensions/claude-code-skills/agents-memory/SKILL.md) tells an agent which
+[`agents_memory/claude-code-skills/agents-memory/`](../../agents_memory/claude-code-skills/agents-memory/README.md):
+[`SKILL.md`](../../agents_memory/claude-code-skills/agents-memory/SKILL.md) tells an agent which
 MCP tool to call and when, and
-[`memory_client.py`](../../extensions/claude-code-skills/agents-memory/memory_client.py) is the
+[`memory_client.py`](../../agents_memory/claude-code-skills/agents-memory/memory_client.py) is the
 fallback CLI for hosts without MCP. These decisions live here, not in `SKILL.md`, so the Skill
 stays within its 900-word budget (`test_memory_skill.py` checks the limit).
 
 ## Transport: MCP stdio, not the repo layer
 
-The driver launches the real server (`python -m extensions.memory mcp serve`) as a subprocess
+The driver launches the real server (`python -m agents_memory.memory mcp serve`) as a subprocess
 and speaks MCP over stdio with the official `mcp` client, the same transport any MCP host uses.
 Importing `MemoryRepo` directly would re-implement what the server already owns: key to identity
 resolution, workspace checks and the closed error envelope. Driving the server keeps identity
@@ -23,7 +23,7 @@ proves persistence through Postgres.
 ## Generated from the verb registry
 
 Subcommands and flags are not hand-written. `build_parser()` reads
-[`extensions/memory/verbs.py`](../../extensions/memory/verbs.py): one subcommand per `Verb` with
+[`agents_memory/memory/verbs.py`](../../agents_memory/memory/verbs.py): one subcommand per `Verb` with
 an MCP name (the tool name with dashes), one `--flag` per argument from `arg_specs()` (types,
 enums and `required` from the live MCP input schema). The `SKILL.md` verbs block is the output of
 `render_verb_table()`. `test_memory_skill.py` pins all three to the registry, so a renamed tool or
@@ -46,7 +46,7 @@ the flag nor the variable is set, so a write never lands in the personal workspa
 ## Failure contract and confirmation
 
 Results are a JSON object or the closed `{"error": {...}}` envelope from the
-[error catalog](../../extensions/memory/error_catalog.py); the driver exits with the catalog exit
+[error catalog](../../agents_memory/memory/error_catalog.py); the driver exits with the catalog exit
 code and never echoes the key. Destructive verbs (`forget`, `redact_quote`, `delete_annotation`,
 `delete_prompt_template`) need `--yes` on the CLI; without it the driver exits 3 with
 `CONFIRMATION_REQUIRED` before any call.

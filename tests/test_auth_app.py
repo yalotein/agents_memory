@@ -26,8 +26,8 @@ import pytest
 from _auth_app_support import _fake_repo_factory, _fake_session, _mint
 from fastapi.testclient import TestClient
 
-app_module = importlib.import_module("extensions.platform.app")
-live_principal = importlib.import_module("extensions.platform.auth.live_principal")
+app_module = importlib.import_module("agents_memory.platform.app")
+live_principal = importlib.import_module("agents_memory.platform.auth.live_principal")
 
 
 @pytest.fixture()
@@ -108,11 +108,15 @@ def test_agent_second_request_recalls_first(client):
     token = _mint(sub="bob")
     headers = {"Authorization": f"Bearer {token}"}
     first = client.post(
-        "/am/v1/agent/messages", headers=headers, json={"message": "I prefer Vim", "thread_id": "s-1"}
+        "/am/v1/agent/messages",
+        headers=headers,
+        json={"message": "I prefer Vim", "thread_id": "s-1"},
     )
     assert first.status_code == 200
     second = client.post(
-        "/am/v1/agent/messages", headers=headers, json={"message": "what editor?", "thread_id": "s-1"}
+        "/am/v1/agent/messages",
+        headers=headers,
+        json={"message": "what editor?", "thread_id": "s-1"},
     )
     assert second.status_code == 200
     # The first interaction was persisted and is recalled into the second response.
@@ -138,7 +142,7 @@ def test_agent_missing_thread_id_is_fail_closed(client):
 
 
 # --------------------------------------------------------------------------- #
-# /am/v1/auth/session — native accounts (behavior: extensions/platform/test_login_native.py)
+# /am/v1/auth/session — native accounts (behavior: agents_memory/platform/test_login_native.py)
 # --------------------------------------------------------------------------- #
 
 
@@ -168,5 +172,3 @@ def test_hardening_middleware_wired(client):
     assert "rate_limit" in wired
     # The error envelope is not optional hardening: create_app always registers it.
     assert client.get("/no-such-route").json()["error"]["code"] == "NOT_FOUND"
-
-

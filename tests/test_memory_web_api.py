@@ -4,6 +4,8 @@ import asyncio
 import json
 import subprocess
 import threading
+import tomllib
+from fnmatch import fnmatch
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,13 +14,14 @@ import pytest
 from fastapi import FastAPI, Header
 from fastapi.testclient import TestClient
 
-from extensions.auth.apikey import AuthError, Identity
-from extensions.memory.errors import MemoryError, MemoryErrorCode
-from extensions.memory.server_auth import CALLER_IDENTITY
-from extensions.memory.web_api import WORKBENCH_ASSETS, create_assets_router, create_tools_router
-from extensions.platform.error_handlers import add_error_handlers
+from agents_memory.auth.apikey import AuthError, Identity
+from agents_memory.memory.errors import MemoryError, MemoryErrorCode
+from agents_memory.memory.json_body import MAX_JSON_DEPTH
+from agents_memory.memory.server_auth import CALLER_IDENTITY
+from agents_memory.memory.web_api import WORKBENCH_ASSETS, create_assets_router, create_tools_router
+from agents_memory.platform.error_handlers import add_error_handlers
 
-WORKBENCH_APP = Path(__file__).parents[1] / "extensions" / "memory" / "web" / "app.js"
+WORKBENCH_APP = Path(__file__).parents[1] / "agents_memory" / "memory" / "web" / "app.js"
 WEB = WORKBENCH_APP.parent
 
 
@@ -67,7 +70,9 @@ def bearer_identity(resolver):
 
 def mount(app, server_factory, resolver):
     app.include_router(create_assets_router())
-    app.include_router(create_tools_router(bearer_identity(resolver), server_factory), prefix="/am/v1")
+    app.include_router(
+        create_tools_router(bearer_identity(resolver), server_factory), prefix="/am/v1"
+    )
 
 
 def client():
@@ -86,7 +91,7 @@ def test_missing_header_does_not_fall_back_to_operator_env(monkeypatch):
 
 
 def test_http_body_cannot_select_an_operator_key_or_alias():
-    from extensions.memory.server import build_server
+    from agents_memory.memory.server import build_server
 
     app = FastAPI()
     add_error_handlers(app)
@@ -98,7 +103,9 @@ def test_http_body_cannot_select_an_operator_key_or_alias():
             headers={"Authorization": "Bearer caller-key"},
         )
         assert r.status_code == 400 and value not in r.text
-        assert r.json()["error"]["details"] == {"field": arg, "reason": "unknown_argument"}
+        assert r.json()["error"]["details"] == {
+            "fields": [{"field": arg, "reason": "unknown_argument"}]
+        }
 
 
 def test_guard_maps_invalid_key_and_keeps_credentials_out_of_schema():
@@ -125,7 +132,7 @@ def test_operation_uses_only_authenticated_header_key():
 
 
 def test_malformed_and_oversized_bodies_fail_closed(monkeypatch):
-    from extensions.memory import web_api
+    from agents_memory.memory import web_api
 
     c, server = client()
     headers = {"Authorization": "Bearer caller-key"}
@@ -135,6 +142,49 @@ def test_malformed_and_oversized_bodies_fail_closed(monkeypatch):
         c.post("/am/v1/tools/start_investigation", content=b"x" * 9, headers=headers).status_code
         == 413
     )
+    assert server.calls == []
+
+
+def test_a_body_nested_past_the_parser_depth_is_a_400_like_a_malformed_one():
+    """Valid JSON, within the body limit, nested far deeper than the parser takes. ``json.loads``
+    raised ``RecursionError``, which the route's handler for a malformed body did not catch, so
+    the tools RPC answered 500 INTERNAL_ERROR (and logged an error line) where ``{not json``
+    answers 400. The sign-in route and the gateway answer 400 to the same body."""
+    c, server = client()
+    deep = b"[" * 100_000 + b"]" * 100_000
+
+    answered = c.post(
+        "/am/v1/tools/start_investigation",
+        content=deep,
+        headers={"Authorization": "Bearer caller-key", "Content-Type": "application/json"},
+    )
+
+    assert answered.status_code == 400
+    assert answered.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert answered.json()["error"]["details"] == {
+        "fields": [{"field": "body", "reason": "json_object"}]
+    }
+    assert server.calls == []
+
+
+def test_an_argument_value_nested_too_deep_never_reaches_the_tool():
+    """The bound the MCP mount keeps too. The parser takes a value nested tens of thousands deep,
+    and the interpreter cannot ``repr`` one that deep, which is where a validator's own error
+    report gives up. So the depth is bounded here, before any tool sees the value."""
+    c, server = client()
+    too_deep = b"[" * (MAX_JSON_DEPTH + 1) + b"1" + b"]" * (MAX_JSON_DEPTH + 1)
+
+    answered = c.post(
+        "/am/v1/tools/start_investigation",
+        content=b'{"title":' + too_deep + b"}",
+        headers={"Authorization": "Bearer caller-key", "Content-Type": "application/json"},
+    )
+
+    assert answered.status_code == 400
+    assert answered.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert answered.json()["error"]["details"] == {
+        "fields": [{"field": "body", "reason": "json_object"}]
+    }
     assert server.calls == []
 
 
@@ -155,13 +205,22 @@ def test_workbench_assets_do_not_allow_path_traversal():
 
 
 def test_workbench_assets_are_exactly_the_shipped_files():
-    shipped = {p.relative_to(WEB).as_posix() for p in WEB.rglob("*") if p.is_file()} - {"index.html", "package.json"}
+    shipped = {p.relative_to(WEB).as_posix() for p in WEB.rglob("*") if p.is_file()} - {
+        "index.html",
+        "package.json",
+    }
     assert set(WORKBENCH_ASSETS) == shipped
     c, _ = client()
     assert all(c.get(f"/workbench/{a}").status_code == 200 for a in shipped)
-    assert c.get("/workbench/package.json").status_code == 404 and c.get("/workbench/../secrets.env").status_code == 404
+    assert (
+        c.get("/workbench/package.json").status_code == 404
+        and c.get("/workbench/../secrets.env").status_code == 404
+    )
     assert '<script type="module" src="/workbench/app.js"></script>' in c.get("/workbench").text
-    assert "frame-ancestors 'none'" in c.head("/workbench/locales/zh.json").headers["content-security-policy"]
+    assert (
+        "frame-ancestors 'none'"
+        in c.head("/workbench/locales/zh.json").headers["content-security-policy"]
+    )
 
 
 def test_workbench_never_mints_keys_and_marks_its_calls():
@@ -208,8 +267,18 @@ async def test_blocking_memory_tool_does_not_block_other_requests():
 def test_workbench_has_no_tool_console():
     app = "".join(p.read_text() for p in WEB.rglob("*.js"))
     index = (WEB / "index.html").read_text()
-    for gone in ("workspace-tools", "data-group", "operation-form", "renderOperation",
-                 "renderGroup", "renderResult", "const management", "catalog", "a2a", "'/agent'"):
+    for gone in (
+        "workspace-tools",
+        "data-group",
+        "operation-form",
+        "renderOperation",
+        "renderGroup",
+        "renderResult",
+        "const management",
+        "catalog",
+        "a2a",
+        "'/agent'",
+    ):
         assert gone not in app and gone not in index, gone
     assert "Account & keys" not in app and "账户与密钥" not in app + index
     assert "api('/am/v1/workspaces')" in app
@@ -217,15 +286,19 @@ def test_workbench_has_no_tool_console():
 
 def test_guide_does_not_describe_the_console():
     guide = (WEB / "guide.html").read_text()
-    assert "更多 MCP 工具" not in guide and "记忆工作台里的功能" not in guide and "Agent links" not in guide
+    assert (
+        "更多 MCP 工具" not in guide
+        and "记忆工作台里的功能" not in guide
+        and "Agent links" not in guide
+    )
 
 
 @pytest.fixture
 def real_server_client(monkeypatch):
     """The production router factory over a DB-free server with a stub resolver."""
-    from extensions.auth.apikey import AuthError, Identity
-    from extensions.memory import server as server_mod
-    from extensions.memory import web_api
+    from agents_memory.auth.apikey import AuthError, Identity
+    from agents_memory.memory import server as server_mod
+    from agents_memory.memory import web_api
 
     class Resolver:
         def __init__(self, _repo):
@@ -241,8 +314,11 @@ def real_server_client(monkeypatch):
 
     monkeypatch.setattr(server_mod, "KeyResolver", Resolver)
     built = []
-    monkeypatch.setattr(web_api, "build_server",
-                        lambda **kw: built.append(server_mod.build_server(repo=object(), **kw)) or built[-1])
+    monkeypatch.setattr(
+        web_api,
+        "build_server",
+        lambda **kw: built.append(server_mod.build_server(repo=object(), **kw)) or built[-1],
+    )
     app = FastAPI()
     add_error_handlers(app)
     mount(app, None, Resolver(None))
@@ -252,13 +328,19 @@ def real_server_client(monkeypatch):
 
 
 def test_http_transport_never_uses_env_key(monkeypatch, real_server_client):
-    from extensions.memory.verbs import tool_result
+    from agents_memory.memory.verbs import tool_result
 
     monkeypatch.setenv("AGENTS_MEMORY_API_KEY", "sk_am_operator")
     assert real_server_client.post("/am/v1/tools/recall_latest", json={}).status_code == 401
-    assert real_server_client.post("/am/v1/tools/recall_latest", json={},
-                                   headers={"Authorization": "Bearer sk_am_other"}).status_code == 401
-    real_server_client.get("/am/v1/tools", headers={"Authorization": "Bearer sk_am_operator"})  # builds the server
+    assert (
+        real_server_client.post(
+            "/am/v1/tools/recall_latest", json={}, headers={"Authorization": "Bearer sk_am_other"}
+        ).status_code
+        == 401
+    )
+    real_server_client.get(
+        "/am/v1/tools", headers={"Authorization": "Bearer sk_am_operator"}
+    )  # builds the server
     (server,) = real_server_client.built
     out = tool_result(asyncio.run(server.call_tool("recall_memory", {})))
     assert out["error"]["code"] == "UNAUTHORIZED"
@@ -274,15 +356,20 @@ def _call_with(exc: Exception):
     app = FastAPI()
     add_error_handlers(app)
     mount(app, Raising, Resolver())
-    return TestClient(app).post("/am/v1/tools/start_investigation", json={"title": "t"},
-                                headers={"Authorization": "Bearer caller-key"})
+    return TestClient(app).post(
+        "/am/v1/tools/start_investigation",
+        json={"title": "t"},
+        headers={"Authorization": "Bearer caller-key"},
+    )
 
 
-def test_tool_error_is_400_validation_error():
+def test_raw_tool_error_is_500_internal_error():
+    # Argument errors come back from the server as VALIDATION_ERROR envelopes (MIFC-02);
+    # a ToolError that still escapes is unexpected.
     from mcp.server.fastmcp.exceptions import ToolError
 
     r = _call_with(ToolError("bad"))
-    assert r.status_code == 400 and r.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert r.status_code == 500 and r.json()["error"]["code"] == "INTERNAL_ERROR"
 
 
 def test_runtime_error_is_503_store_unavailable():
@@ -304,14 +391,59 @@ def test_team_screens_ship_and_use_no_invite_flow():
 
 
 def test_build_locator_assembles_page_and_offsets():
-    script = ("import { buildLocator } from './screens/annotations.js';"
-              "const out = [buildLocator({}), buildLocator({page: '2'}), buildLocator({page: '2', start_offset: '15', end_offset: '28'})];"
-              "for (const bad of [{start_offset: '3'}, {start_offset: '9', end_offset: '3'}]) {"
-              " try { buildLocator(bad); out.push('accepted'); } catch (e) { out.push(e.message); } }"
-              "console.log(JSON.stringify(out));")
-    run = subprocess.run(["node", "--input-type=module", "-e", script], cwd=WEB, capture_output=True, text=True, check=True)
-    assert json.loads(run.stdout) == [None, {"page": 2}, {"page": 2, "start_offset": 15, "end_offset": 28},
-                                      "annotations.offsetsTogether", "annotations.offsetsOrder"]
+    script = (
+        "import { buildLocator } from './screens/annotations.js';"
+        "const out = [buildLocator({}), buildLocator({page: '2'}), buildLocator({page: '2', "
+        "start_offset: '15', end_offset: '28'})];"
+        "for (const bad of [{start_offset: '3'}, {start_offset: '9', end_offset: '3'}]) {"
+        " try { buildLocator(bad); out.push('accepted'); } catch (e) { out.push(e.message); } }"
+        "console.log(JSON.stringify(out));"
+    )
+    run = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=WEB,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(run.stdout) == [
+        None,
+        {"page": 2},
+        {"page": 2, "start_offset": 15, "end_offset": 28},
+        "annotations.offsetsTogether",
+        "annotations.offsetsOrder",
+    ]
+
+
+def test_annotations_tell_not_set_up_and_preparing_apart_from_an_outage():
+    # A minimal DOM: enough for el() to build nodes whose class, text and children we read back.
+    script = (
+        "const make = (tag) => ({ tag, kids: [], attrs: {}, className: '',"
+        " setAttribute(k, v) { this.attrs[k] = v; }, addEventListener() {}, append(...c) { this.kids.push(...c); } });"
+        "globalThis.document = { createElement: make, createElementNS: (ns, tag) => make(tag) };"
+        "globalThis.location = { hash: '' };"
+        "const { unavailableNotice } = await import('./screens/annotations.js');"
+        "const txt = (n) => (typeof n === 'string' ? n : n.textContent || n.kids.map(txt).filter(Boolean).join('|'));"
+        "const show = (n) => ({ cls: n.className, text: txt(n), href: n.kids[0]?.attrs?.href || null });"
+        "console.log(JSON.stringify(['RAGFLOW_UNCONFIGURED', 'WORKSPACE_PREPARING', 'RAGFLOW_UNAVAILABLE']"
+        ".map((c) => show(unavailableNotice(c)))));"
+    )
+    run = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=WEB,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(run.stdout) == [
+        {"cls": "note", "text": "annotations.unconfigured ", "href": "/workbench/guide.html"},
+        {"cls": "note", "text": "annotations.preparing", "href": None},
+        {
+            "cls": "alert",
+            "text": "common.error|error.unavailable|common.retry",
+            "href": None,
+        },  # octagon, word, Retry
+    ]
 
 
 def test_old_browser_e2e_is_gone():
@@ -331,6 +463,29 @@ def test_datasets_screen_is_served():
     assert c.get("/workbench/screens/datasets.js").status_code == 200
     subprocess.run(["node", "--check", str(WEB / "screens" / "datasets.js")], check=True)
     src = (WEB / "screens" / "datasets.js").read_text()
-    assert "export async function openDatasetsDialog(" in src and "export function displayName(" in src
-    assert "openDatasetsDialog" in (WEB / "screens" / "workspaces.js").read_text()
+    # The Documents tab of the workspace home (MUI-08) renders it; it is no longer a dialog on the card.
+    assert "export async function render(" in src and "export function displayName(" in src
+    assert "'./screens/datasets.js', { workspace: 'documents' }" in (WEB / "app.js").read_text()
     assert "dataset_id" in (WEB / "screens" / "annotations.js").read_text()
+
+
+def test_tokens_fonts_and_theme_boot_are_served_and_shipped():  # row 10.3: the CSP is default-src 'self'
+    c, _ = client()
+    for asset, kind in (
+        ("tokens.css", "text/css"),
+        ("theme-boot.js", "javascript"),
+        ("icons.js", "javascript"),
+        ("fonts/inter-regular.woff2", "font/woff2"),
+        ("fonts/space-grotesk-bold.woff2", "font/woff2"),
+    ):
+        response = c.get(f"/workbench/{asset}")
+        assert response.status_code == 200 and kind in response.headers["content-type"], asset
+    patterns = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["tool"][
+        "setuptools"
+    ]["package-data"]
+    shipped = patterns["agents_memory.memory"]
+    for asset in WORKBENCH_ASSETS:
+        assert any(
+            fnmatch(f"web/{asset}", pattern) and asset.count("/") == pattern.count("/") - 1
+            for pattern in shipped
+        ), asset

@@ -1,6 +1,9 @@
 # DB-free unit coverage fell below the 62% floor in 0.3.0
 
-Status: resolved 2026-11-21 (rescue R8), low. Recorded 2026-11-21 in the rescue P13 exit run.
+Status: accepted with a changed target 2026-11-21 (rescue R8), low. Recorded 2026-11-21 in the
+rescue P13 exit run. The bar is now the combined coverage floor (`COV_COMBINED_FLOOR`, 87%, over
+the unit and DB steps together), not the DB-free 62% in [Acceptance](#acceptance) below, which
+was not met: `COV_FLOOR` stays 56.
 
 ## What is wrong
 
@@ -32,7 +35,11 @@ needs them, not mocks of our own DB. Then raise `COV_FLOOR` back toward 62.
 
 ## Acceptance
 
-`bash scripts/gate_local.sh --only unit` passes with `COV_FLOOR` at 62 or higher.
+Original target, not met: `bash scripts/gate_local.sh --only unit` passes with `COV_FLOOR` at
+62 or higher.
+
+Changed target (the bar since R8): the gate's `coverage` step passes with
+`COV_COMBINED_FLOOR` at 87 or higher, and `COV_FLOOR` does not drop below 56.
 
 ## Resolution (rescue R8, 2026-11-21)
 

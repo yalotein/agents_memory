@@ -6,6 +6,8 @@
 #
 # Usage:
 #   bash scripts/start_all.sh
+# Env (all optional): PY (default <repo>/.venv/bin/python), AGENT_PORT,
+#   AGENT_PID_FILE, RAGFLOW_DIR; secrets.env is sourced when present.
 
 set -e
 
@@ -17,12 +19,13 @@ BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
 # Project paths (repo root derived automatically; override via env vars)
-REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 if [ -z "$REPO_ROOT" ]; then
     REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fi
 RAGFLOW_DIR="${RAGFLOW_DIR:-$REPO_ROOT/ragflow}"
-AGENT_DIR="${AGENT_DIR:-$REPO_ROOT/extensions/platform}"
+# The interpreter: the repo's .venv, the same default the gate uses.
+PY="${PY:-$REPO_ROOT/.venv/bin/python}"
 
 # Load local secrets/config if present. Individual defaults below still make the
 # script runnable in a minimal checkout, but sourced values take precedence.
@@ -30,28 +33,6 @@ if [ -f "$REPO_ROOT/secrets.env" ] && [ -f "$REPO_ROOT/scripts/secrets.sh" ]; th
     # shellcheck disable=SC1091
     source "$REPO_ROOT/scripts/secrets.sh"
 fi
-
-# conda/anaconda activation: conda from PATH by default; override the
-# activation script path via CONDA_ACTIVATE
-CONDA_ACTIVATE="${CONDA_ACTIVATE:-$(command -v activate 2>/dev/null || echo conda)}"
-CONDA_ENV="${CONDA_ENV:-ragflow}"
-activate_conda_env() {
-    if [ "$CONDA_ACTIVATE" = "conda" ]; then
-        conda activate "$CONDA_ENV"
-    else
-        # shellcheck disable=SC1090
-        source "$CONDA_ACTIVATE" "$CONDA_ENV"
-    fi
-}
-
-# RAGFlow API config
-export RAGFLOW_API_URL="http://127.0.0.1:9380"
-
-# OpenRouter config (does not override a key already provided via env/secrets.env)
-export OPENROUTER_API_KEY="${OPENROUTER_API_KEY:-YOUR_OPENROUTER_API_KEY}"
-
-# RAGFlow dataset IDs (create them manually, then update)
-export RAGFLOW_DATASET_IDS='["test_dataset"]'
 
 # Agent config (port 8009 avoids the Patroni conflict)
 # LANGCHAIN_AGENT_PORT is this script's historic variable; the app itself reads
@@ -92,20 +73,11 @@ fi
 
 echo -e "\n${GREEN}Starting agent (memory slice; missing RAGFlow components only degrade retrieval)...${NC}\n"
 
-# 2. Activate the environment and start the agent (run from the repo root;
-#    pyproject.toml lives there)
+# 2. Start the agent from the repo root (pyproject.toml lives there)
 cd "$REPO_ROOT"
-
-# Activate the ragflow environment
-activate_conda_env
-# Add RAGFlow and the repo root to PYTHONPATH (the latter enables python -m
-# extensions.* launches)
-export PYTHONPATH="$RAGFLOW_DIR:$REPO_ROOT"
-
-# Check whether dependencies are installed (editable install covers extensions.*)
-if ! python -c "import fastapi" 2>/dev/null; then
-    echo -e "${YELLOW}Installing agent dependencies...${NC}"
-    pip install -e "$REPO_ROOT" -q
+if ! "$PY" -c "import fastapi" 2>/dev/null; then
+    echo -e "${RED}Error: $PY cannot import the app; create the venv (python3 -m venv .venv && .venv/bin/pip install -e .) or set PY${NC}"
+    exit 1
 fi
 
 AGENT_HEALTH_URL="http://127.0.0.1:${LANGCHAIN_AGENT_PORT:-8009}/health"
@@ -116,7 +88,7 @@ if curl -s "$AGENT_HEALTH_URL" 2>/dev/null | grep -q '"status": *"ok"'; then
 else
     echo -e "${GREEN}Starting LangChain Agent...${NC}"
     # Start the agent in the background (canonical module path)
-    nohup python -m extensions.platform > /tmp/agent.log 2>&1 &
+    nohup "$PY" -m agents_memory.platform > /tmp/agent.log 2>&1 &
     AGENT_PID=$!
     echo "Agent PID: $AGENT_PID"
     echo "$AGENT_PID" > "$AGENT_PID_FILE"

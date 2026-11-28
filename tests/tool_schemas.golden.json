@@ -1,0 +1,1210 @@
+{
+ "create_annotation": {
+  "properties": {
+   "body": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "dataset_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "document_id": {
+    "type": "string"
+   },
+   "locator": {
+    "anyOf": [
+     {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "quote": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "visibility": {
+    "anyOf": [
+     {
+      "enum": [
+       "private",
+       "team"
+      ],
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "document_id"
+  ],
+  "type": "object"
+ },
+ "create_prompt_template": {
+  "properties": {
+   "name": {
+    "type": "string"
+   },
+   "prompt": {
+    "type": "string"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "name",
+   "prompt"
+  ],
+  "type": "object"
+ },
+ "delete_annotation": {
+  "properties": {
+   "annotation_id": {
+    "type": "string"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "annotation_id"
+  ],
+  "type": "object"
+ },
+ "delete_prompt_template": {
+  "properties": {
+   "template_id": {
+    "type": "string"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "template_id"
+  ],
+  "type": "object"
+ },
+ "forget": {
+  "properties": {
+   "memory_id": {
+    "type": "string"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "memory_id"
+  ],
+  "type": "object"
+ },
+ "get_provenance": {
+  "properties": {
+   "claim": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "claim_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "investigation_id": {
+    "type": "string"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "investigation_id"
+  ],
+  "type": "object"
+ },
+ "list_annotations": {
+  "properties": {
+   "dataset_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "document_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "limit": {
+    "default": 50,
+    "type": "integer"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "type": "object"
+ },
+ "list_documents": {
+  "properties": {
+   "dataset_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "limit": {
+    "default": 30,
+    "type": "integer"
+   },
+   "offset": {
+    "default": 0,
+    "type": "integer"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "type": "object"
+ },
+ "list_investigations": {
+  "properties": {
+   "cursor": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "limit": {
+    "default": 50,
+    "type": "integer"
+   },
+   "since": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "until": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "type": "object"
+ },
+ "list_memory_threads": {
+  "properties": {
+   "cursor": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "limit": {
+    "default": 50,
+    "type": "integer"
+   },
+   "since": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "until": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "type": "object"
+ },
+ "list_prompt_templates": {
+  "properties": {
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "type": "object"
+ },
+ "list_ruled_out": {
+  "properties": {
+   "cursor": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "investigation_id": {
+    "type": "string"
+   },
+   "limit": {
+    "default": 50,
+    "type": "integer"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "investigation_id"
+  ],
+  "type": "object"
+ },
+ "list_workspaces": {
+  "properties": {},
+  "type": "object"
+ },
+ "parse_document": {
+  "properties": {
+   "dataset_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "document_id": {
+    "type": "string"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "document_id"
+  ],
+  "type": "object"
+ },
+ "recall_investigation": {
+  "properties": {
+   "budget_chars": {
+    "default": 6000,
+    "type": "integer"
+   },
+   "investigation_id": {
+    "type": "string"
+   },
+   "narrative": {
+    "default": true,
+    "type": "boolean"
+   },
+   "since": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "until": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "with_items": {
+    "default": false,
+    "type": "boolean"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "investigation_id"
+  ],
+  "type": "object"
+ },
+ "recall_memory": {
+  "properties": {
+   "all_threads": {
+    "default": false,
+    "type": "boolean"
+   },
+   "contains": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "kind": {
+    "anyOf": [
+     {
+      "enum": [
+       "preference",
+       "fact",
+       "episode",
+       "decision",
+       "note",
+       "summary"
+      ],
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "limit": {
+    "default": 20,
+    "type": "integer"
+   },
+   "namespace": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "since": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "thread_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "until": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "type": "object"
+ },
+ "record_claim_provenance": {
+  "properties": {
+   "claim": {
+    "type": "string"
+   },
+   "confidence": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "idempotency_key": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "investigation_id": {
+    "type": "string"
+   },
+   "jurisdiction": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "locator": {
+    "anyOf": [
+     {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "patent_claim_no": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "quote": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "source_metadata": {
+    "anyOf": [
+     {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "source_ref": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "source_title": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "source_version": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "stance": {
+    "default": "uncertain",
+    "enum": [
+     "support",
+     "contradict",
+     "uncertain"
+    ],
+    "type": "string"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "investigation_id",
+   "claim"
+  ],
+  "type": "object"
+ },
+ "record_finding": {
+  "properties": {
+   "detail": {
+    "anyOf": [
+     {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "idempotency_key": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "investigation_id": {
+    "type": "string"
+   },
+   "status": {
+    "default": "open",
+    "enum": [
+     "open",
+     "decided",
+     "closed",
+     "resolved"
+    ],
+    "type": "string"
+   },
+   "summary": {
+    "type": "string"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "investigation_id",
+   "summary"
+  ],
+  "type": "object"
+ },
+ "record_ruled_out": {
+  "properties": {
+   "direction": {
+    "type": "string"
+   },
+   "idempotency_key": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "investigation_id": {
+    "type": "string"
+   },
+   "reason": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "investigation_id",
+   "direction"
+  ],
+  "type": "object"
+ },
+ "redact_quote": {
+  "properties": {
+   "investigation_id": {
+    "type": "string"
+   },
+   "provenance_id": {
+    "type": "string"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "investigation_id",
+   "provenance_id"
+  ],
+  "type": "object"
+ },
+ "remember": {
+  "properties": {
+   "idempotency_key": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "kind": {
+    "default": "note",
+    "enum": [
+     "preference",
+     "fact",
+     "episode",
+     "decision",
+     "note",
+     "summary"
+    ],
+    "type": "string"
+   },
+   "namespace": {
+    "default": "default",
+    "type": "string"
+   },
+   "tags": {
+    "anyOf": [
+     {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "text": {
+    "type": "string"
+   },
+   "thread_id": {
+    "default": "default",
+    "type": "string"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "text"
+  ],
+  "type": "object"
+ },
+ "search_documents": {
+  "properties": {
+   "dataset_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "document_ids": {
+    "anyOf": [
+     {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "query": {
+    "type": "string"
+   },
+   "top_k": {
+    "default": 5,
+    "type": "integer"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "query"
+  ],
+  "type": "object"
+ },
+ "search_memory": {
+  "properties": {
+   "min_score": {
+    "default": 0.0,
+    "type": "number"
+   },
+   "query": {
+    "type": "string"
+   },
+   "top_k": {
+    "default": 5,
+    "type": "integer"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "query"
+  ],
+  "type": "object"
+ },
+ "start_investigation": {
+  "properties": {
+   "idempotency_key": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "investigation_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "type": "object"
+ },
+ "update_prompt_template": {
+  "properties": {
+   "name": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "prompt": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "template_id": {
+    "type": "string"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "template_id"
+  ],
+  "type": "object"
+ },
+ "upload_document": {
+  "properties": {
+   "content": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "content_base64": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "dataset_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "filename": {
+    "type": "string"
+   },
+   "workspace_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   }
+  },
+  "required": [
+   "filename"
+  ],
+  "type": "object"
+ }
+}

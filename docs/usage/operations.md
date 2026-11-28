@@ -20,12 +20,13 @@ scripts/secrets.sh` does the same and also fills in a few defaults, such as
 
 ## Jobs to schedule
 
-The platform has no built-in scheduler. Run these from cron or a systemd timer. Both are
+The platform has no built-in scheduler. Run these from cron or a systemd timer. All are
 compose services with the profile `ops`, so `up` never starts them.
 
 | Job | How often | What it does | Details |
 |---|---|---|---|
 | `python3 scripts/platform_deploy.py retention` | daily | deletes memories and documents older than each team's retention window, and purges archived teams | [retention](retention.md#scheduled-retention-enforcement) |
+| compose service `index-outbox` | every 5 minutes | retries the search-index copies of memories that failed or were dropped; `python -m agents_memory.memory.index_outbox status` shows the backlog and `rebuild --workspace <id>` copies one workspace again | [memory and persistence](../architecture/memory-and-persistence.md) |
 | compose service `ragflow-tenants` | every 5 minutes | creates RAGFlow tenants for new workspaces, finishes retirements, checks tokens | [tenants](ragflow-tenants.md#run-reconcile-every-few-minutes) |
 
 ## Tasks
@@ -55,7 +56,7 @@ deployment. See [RAGFlow provisioner](ragflow-tenants.md#ragflow-provisioner).
 ### RAGFlow tenants
 
 Each workspace has its own private space (tenant) in RAGFlow. Check tenant status, rotate
-tokens and retire tenants with `python -m extensions.memory.ragflow_tenants_cli`. See
+tokens and retire tenants with `python -m agents_memory.memory.ragflow_tenants_cli`. See
 [RAGFlow tenants](ragflow-tenants.md#ragflow-tenants).
 
 ### Migrating workspaces to their own tenants
@@ -92,19 +93,20 @@ For later releases, see [upgrading to 0.2.0](upgrading-to-0.2.md) and
 Postgres and RAGFlow together hold one state: Postgres stores the dataset ids, and RAGFlow
 stores the documents. Back them up in the same maintenance window.
 
-1. Dump the `agents_memory` schema only:
-   `pg_dump -n agents_memory "<owner dsn>" > agents_memory.sql`.
+1. Dump Postgres with the one runbook,
+   [database backup and clean-target restore](platform-deployment.md#database-backup-and-clean-target-restore-partial-coverage).
+   Dump the whole `agents_memory` schema: the memory lives in its tables, and the event log
+   is only an audit trail that cannot rebuild them.
 2. In the same window, snapshot RAGFlow's MySQL database and its MinIO object store. The
    documents and both datasets of each workspace live there.
 
 Restore in this order:
 
-1. **Postgres first.** Load the dump into a database that has no `agents_memory` schema:
-   `psql "<owner dsn>" -f agents_memory.sql`. Then apply any newer migrations with
-   `python -m extensions.memory.migrate`.
+1. **Postgres first.** Follow the same runbook. It creates the roles before it loads the
+   dump, and `scripts/gate_local.sh` runs the same order as its `restore` drill.
 2. **RAGFlow next.** Restore MySQL and MinIO from the matching snapshot, then start RAGFlow.
 3. **Check the bindings.** Rerun
-   `.venv/bin/python -m extensions.memory.move_projections --apply --json` and expect
+   `.venv/bin/python -m agents_memory.memory.move_projections --apply --json` and expect
    `"failures": 0`. This makes every workspace binding and memory projection match the
    restored RAGFlow.
 

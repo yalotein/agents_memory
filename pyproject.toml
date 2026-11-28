@@ -5,37 +5,37 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agents-memory"
 version = "0.3.1"
-description = "Self-hosted RAG + multi-agent memory platform: vendored RAGFlow engine wrapped by a LangGraph/LangChain orchestrator with A2A agent-to-agent protocol and hardening modules."
+description = "Self-hosted RAG + multi-agent memory platform: vendored RAGFlow engine wrapped by a LangGraph/LangChain orchestrator with hardening modules."
 license = "MPL-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.13"
 # Core deps = third-party imports executed at module load by the importable
-# package (extensions/platform/*.py). error_handlers,
+# package (agents_memory/platform/*.py). error_handlers,
 # tracing, and rate_limit import fastapi at module top-level; error_handlers
 # also imports pydantic. The Web gateway imports httpx for its upstream calls.
 #
-# The agents_memory memory wedge (extensions/memory/, extensions/auth/) adds
+# The agents_memory memory wedge (agents_memory/memory/, agents_memory/auth/) adds
 # three runtime deps: sqlalchemy (2.x Core/engine for the Postgres repo over the
 # direct AGENTS_MEMORY_DSN), psycopg (psycopg 3, the SQLAlchemy driver —
 # `postgresql+psycopg://`; binary build to avoid a libpq toolchain), and mcp
 # (the MCP SDK providing `mcp.server.fastmcp.FastMCP`, the MCP front door).
-# mcp is pinned <2 because mcp 2.x removed FastMCP. requests is imported by the
-# user-facing CLI scripts/chat_with_agent.py.
+# mcp is pinned <2 because mcp 2.x removed FastMCP. Every core dependency has a
+# lower bound and a next-major upper bound; deploy/requirements.platform.lock is
+# generated from uv.lock (see deploy/README.md) and the gate's lock step diffs it.
 dependencies = [
-    "fastapi",
-    "pydantic",
-    "httpx",
-    "uvicorn",
-    "requests",
-    "sqlalchemy>=2",
-    "psycopg[binary]>=3",
+    "fastapi>=0.115,<1",
+    "pydantic>=2.7,<3",
+    "httpx>=0.27,<1",
+    "uvicorn>=0.30,<1",
+    "sqlalchemy>=2,<3",
+    "psycopg[binary]>=3.2,<4",
     "mcp>=1.2,<2",
     # Gateway session sealing (AES-GCM + HKDF).
-    "cryptography",
+    "cryptography>=43,<51",
 ]
 
 [project.scripts]
-am = "extensions.memory.cli:main"
+am = "agents_memory.memory.cli:main"
 
 [project.optional-dependencies]
 agent = ["langgraph>=1.2,<2"]
@@ -53,29 +53,33 @@ dev = [
     "ruff==0.16.9",
     "pytest",
     "pytest-asyncio",
-    # Coverage measurement for the gate floor on extensions/ (see COV_FLOOR
+    # Coverage measurement for the gate floor on agents_memory/ (see COV_FLOOR
     # in scripts/gate_local.sh).
     "pytest-cov",
     "pyyaml",
     # scripts/acceptance/ragflow_bootstrap.py sets RAGFlow's sign-up proof key in Redis.
     "redis",
+    # The gate's js step (tests/test_workbench_keyboard_walk.py) and tests/ui (AM_UI_E2E=1) import it
+    # directly, so a missing package fails instead of skipping; the browser itself comes from
+    # `playwright install chromium`.
+    "playwright>=1.65,<2",
 ]
 
 [tool.setuptools.packages.find]
-# Discover only the real extensions packages (those with an __init__.py).
+# Discover only the agents_memory packages (those with an __init__.py).
 # Vendored/non-package trees (ragflow, tests, scripts) are
 # intentionally excluded by not matching this include pattern.
-include = ["extensions*"]
+include = ["agents_memory*"]
 
 [tool.setuptools.package-data]
 # ARCH-01: migrate.py loads migrations/*.sql via importlib.resources, so the
 # built wheel must actually carry them. Declared as package data of
-# extensions.memory (paths are relative to that package's directory);
+# agents_memory.memory (paths are relative to that package's directory);
 # declared package data lands in BOTH the sdist and the wheel, so no
 # MANIFEST.in is needed. setup.py's test-excluding build_py only filters
 # test_*.py/conftest *modules* — it does not touch these data files.
 # migrations/rollback/*.down.sql are hand-run rollbacks: shipped, never discovered.
-"extensions.memory" = ["migrations/*.sql", "migrations/rollback/*.sql", "mail_templates/*.txt", "web/*.html", "web/*.js", "web/*.css", "web/*.svg", "web/locales/*.json", "web/screens/*.js"]
+"agents_memory.memory" = ["migrations/*.sql", "migrations/rollback/*.sql", "mail_templates/*.txt", "web/*.html", "web/*.js", "web/*.css", "web/*.svg", "web/locales/*.json", "web/screens/*.js", "web/fonts/*.woff2", "web/fonts/*.txt"]
 
 [tool.ruff]
 target-version = "py311"
@@ -135,6 +139,8 @@ select = [
     "FLY002",
     "I001",
     "N999",
+    # Not in ruff's default set: the 500-line file rule means the same thing everywhere (MCQ-11).
+    "E501",
     "PERF101", "PERF102", "PERF402",
     "E722", "E902", "W605",
     "D419",
@@ -179,6 +185,21 @@ ignore = [
     "BLE001",
 ]
 
+[tool.ruff.lint.per-file-ignores]
+# Tests that take their fixtures from tests/_support/_api_v1_support.py by import.
+"tests/test_api_v1*.py" = ["F811"]
+# A byte-identical copy of the shared design repo's script (tests/test_workbench_tokens.py pins it).
+"scripts/design/contrast_check.py" = ["C408", "E501"]
+
+[tool.ruff.lint.pycodestyle]
+# `ruff format` wraps code at line-length (100); E501 caps what it cannot wrap (long strings,
+# comments, URLs) at 120, so no file meets the 500-line rule with long lines.
+max-line-length = 120
+
+[tool.ruff.format]
+# The byte-identical design script is never reformatted.
+exclude = ["scripts/design/contrast_check.py"]
+
 [tool.ruff.lint.flake8-bugbear]
 # FastAPI's declarative parameter defaults are not mutable-call bugs; listing
 # them as immutable calls keeps B008 enabled for everything else.
@@ -187,13 +208,13 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Path"]
 [tool.pytest.ini_options]
 testpaths = [
     "tests",
-    "extensions/testing",
+    "agents_memory/testing",
     # Credential-endpoint tests (provision-key / keys / magic-link) live next to
-    # the app they test, inside the extensions/platform package.
-    "extensions/platform",
-    "extensions/memory",
-    "extensions/auth",
-    "extensions/claude-code-skills/agents-memory",
+    # the app they test, inside the agents_memory/platform package.
+    "agents_memory/platform",
+    "agents_memory/memory",
+    "agents_memory/auth",
+    "agents_memory/claude-code-skills/agents-memory",
 ]
 norecursedirs = ["ragflow", ".git"]
 pythonpath = ["tests/_support"]
@@ -206,6 +227,8 @@ markers = [
     # (RAGFLOW_API_KEY + RAGFLOW_BASE_URL); used by
     # tests/extensions/test_ragflow_index_live.py.
     "ragflow: live integration tests requiring a reachable RAGFlow instance",
+    # tests/test_workbench_keyboard_walk.py: Chromium against the static Workbench; the gate's js step.
+    "browser: the Playwright keyboard walk of the Workbench (needs Chromium; never skipped)",
 ]
 
 # Keep known, message-anchored third-party deprecations under pytest.
@@ -218,9 +241,9 @@ filterwarnings = [
 
 [tool.coverage.run]
 # Coverage denominator = product code only. Test modules (test_*.py) and
-# conftest.py files under extensions/ are support code, not the shipped
+# conftest.py files under agents_memory/ are support code, not the shipped
 # surface the CI floor measures; counting their never-executed lines
-# dilutes the floor (TESTING-02). The CI invocation keeps `--cov=extensions`
+# dilutes the floor (TESTING-02). The CI invocation keeps `--cov=agents_memory`
 # (source), which this omit list narrows.
 omit = [
     "*/test_*.py",

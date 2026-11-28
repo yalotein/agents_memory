@@ -7,8 +7,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from extensions.platform.gateway import app as gateway_app
-from extensions.platform.gateway import ownership
+from agents_memory.platform.gateway import app as gateway_app
+from agents_memory.platform.gateway import ownership
 
 
 class Body(httpx.AsyncByteStream):
@@ -96,7 +96,9 @@ def test_login_navigation_returns_to_workbench_but_submission_is_platform(gatewa
     assert navigation.headers["location"] == "/workbench"
     client.post("/am/v1/auth/session", json={"email": "example"})
     assert requests[-1].url.host == "platform.test"
-    assert client.post("/login", json={"email": "example"}).status_code == 405  # the 0.2 root alias is gone
+    assert (
+        client.post("/login", json={"email": "example"}).status_code == 405
+    )  # the 0.2 root alias is gone
 
 
 def test_agent_navigation_and_submission_use_correct_backends(gateway):
@@ -158,13 +160,16 @@ def test_gateway_deny_keeps_ragflow_shape_and_localizes(gateway):
     r = client.get("/api/v1/datasets")
     body = r.json()
     assert r.status_code == 401 and {k: body[k] for k in ("code", "message", "data")} == {
-        "code": 401, "message": "agents-memory 会话已结束。", "data": False}
+        "code": 401,
+        "message": "agents-memory 会话已结束。",
+        "data": False,
+    }
     # Contract section 7: the RAGFlow shape plus the catalog `error` object.
     assert body["error"]["code"] == "NO_SESSION" and body["error"]["message_zh"] == body["message"]
 
 
 def test_gateway_proxies_am_prefix(gateway):
-    from extensions.platform.gateway import proxy as gateway_proxy
+    from agents_memory.platform.gateway import proxy as gateway_proxy
 
     client, requests = gateway
     client.get("/am/v1/me", headers={"Authorization": "Bearer caller-credential"})
@@ -215,8 +220,39 @@ def test_put_language_sets_cookie(gateway):
 
 
 @pytest.mark.parametrize("language", ["ja", "zh-Hant"])
-def test_other_ragflow_languages_delete_the_cookie_so_the_workbench_falls_through(gateway, language):
+def test_other_ragflow_languages_delete_the_cookie_so_the_workbench_falls_through(
+    gateway, language
+):
     client, requests = gateway
     client.cookies.set("am_ui_language", "zh")
     r = client.patch("/api/v1/users/me", json={"language": language})
     assert "Max-Age=0" in r.headers["set-cookie"] and requests == []
+
+
+def test_gateway_starts_without_a_ragflow_build_and_says_so(gateway_factory, tmp_path):
+    (tmp_path / "index.html").unlink()
+    built = gateway_factory()
+    client = built.client
+    assert (
+        client.get("/workbench").status_code == 200
+    )  # the Workbench and /am/v1 still go to the platform
+    assert built.requests[-1].url.host == "platform.test"
+    client.cookies.set(gateway_app.WORKSPACE_COOKIE, "any")
+    page = client.get("/dataset/files/abc")
+    assert page.status_code == 503 and "Documents are not set up on this server" in page.text
+    r = client.get("/api/v1/datasets")
+    assert (
+        r.status_code == 503 and r.json()["error"]["details"]["reason"] == "ragflow_web_not_built"
+    )
+    assert all(q.url.host != "ragflow.test" for q in built.requests)
+
+
+def test_gateway_caps_the_bodies_it_parses_at_one_mib(gateway):
+    client, requests = gateway
+    big = b'{"language": "' + b"x" * (1024 * 1024) + b'"}'
+    for method, path in (("PATCH", "/api/v1/users/me"), ("PUT", "/workbench/language")):
+        r = client.request(method, path, content=big, headers={"content-type": "application/json"})
+        assert r.status_code == 413 and r.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+        assert r.json()["error"]["details"]["limit_bytes"] == 1024 * 1024
+    assert client.patch("/api/v1/users/me", json={"language": "en"}).status_code == 200
+    assert requests == []

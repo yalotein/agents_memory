@@ -6,12 +6,12 @@ Read it before you change the memory store, its schema or how memory is searched
 The page has two parts:
 
 1. **The memory and provenance service**, which ships today. It lives in
-   `extensions/memory/` and is what "agents-memory owns memory" means now.
+   `agents_memory/memory/` and is what "agents-memory owns memory" means now.
 2. **The orchestrator-owned four layers**, a design for a future LangGraph orchestrator.
    That orchestrator is design-only in this checkout ([`orchestrator.md`](orchestrator.md)).
    The design's source is `ragflow/memory.md`.
 
-Both use Postgres (any Postgres 13+; see [`../usage/accounts.md`](../usage/accounts.md)).
+Both use Postgres (any Postgres 15+; see [`../usage/accounts.md`](../usage/accounts.md)).
 
 ## The memory and provenance service
 
@@ -22,22 +22,25 @@ API. It came out of the
 
 | Piece | Where |
 |-------|-------|
-| MCP server (memory tools first, then document search) | `extensions/memory/server.py` |
-| Event-sourced store (an append-only log plus projections) | `extensions/memory/repo.py`, `migrations/0001_initial.sql` |
-| Recall **compression** (`select_salient` plus an optional LLM narrative) | `extensions/memory/recall.py` |
-| Access-key auth (`sk_am_`, hashed, constant-time compare) | `extensions/auth/apikey.py` |
+| MCP server (memory tools first, then document search) | `agents_memory/memory/server.py` |
+| Postgres store (the memory tables plus an append-only audit log of events) | `agents_memory/memory/repo.py`, `migrations/0001_initial.sql` |
+| Recall **compression** (`select_salient` plus an optional LLM narrative) | `agents_memory/memory/recall.py` |
+| Access-key auth (`sk_am_`, hashed, constant-time compare) | `agents_memory/auth/apikey.py` |
 
 All four are implemented and tested; [component status](component-status.md) has the details.
 
 ### How memory is stored
 
-Memory is *event-sourced*: every change is recorded as an event, and readable tables are
-derived from those events.
+Every change appends one row to `investigation_events` and, in the *same transaction*,
+writes the readable tables: `findings`, `ruled_out`, `sources` and `claim_provenance`.
 
-Every change appends one row to `investigation_events`. That log is the source of truth. It
-records who did what and when, with a payload that holds **structure only**, never raw quote
-text or other personal data. In the *same transaction* the service writes the readable
-projection rows: `findings`, `ruled_out`, `sources` and `claim_provenance`.
+The event log is an append-only **audit trail**: it records who did what and when, with a
+payload that holds **structure only**, never raw quote text or other personal data. A
+`memory_recorded` event written before the change described below is the one exception: it holds
+its note's tags, and the log is never rewritten. Because the payload leaves the content out,
+the tables cannot be rebuilt from the log, and there is no replay tool. The tables hold the
+memory, so **back them up together with the log**: the whole `agents_memory` schema in one dump
+([backup and restore](../usage/operations.md#backup-and-restore)).
 
 Raw quote text lives **only** in the `claim_content` table, which `claim_provenance.content_id`
 points to. That table can be redacted. So **forget means redact or delete the content row and
@@ -45,7 +48,12 @@ leave a tombstone**, and the immutable log keeps the structure without the perso
 
 The `redact_quote` MCP tool redacts a citation's `claim_content` row through its
 `provenance_id`: it clears the content and keeps the structural link. General `remember` notes
-are redacted with `forget`.
+are redacted with `forget`: it clears the note's content and tags, and its `claim_content`
+row. A note's tags never enter the event log either, so a note forgotten since that change
+leaves no text of its own behind. A note forgotten before it keeps its tags and its stored text
+until a one-off maintenance statement has run, and no run of it is recorded here; the
+statements are in
+[Notes forgotten before the clear](../issues/2026-11-27-notes-forgotten-before-the-clear.md).
 
 ### Who can see what
 
@@ -102,9 +110,16 @@ as `(<scope>, 'memory')` and named `agent-memory::<scope>::memory`; nothing read
 - The gateway never pins the memory dataset, and `list_workspaces` never returns it.
 - `search_memory` reads only that dataset, and returns `[]` without calling RAGFlow when the
   dataset does not exist.
+- Every copy is owed through the `index_outbox` table (migration 0021), written in the same
+  transaction as the memory. The writing process tries the copy first and deletes the row
+  once RAGFlow confirms it; a failed, dropped or lost copy stays and
+  [`index_outbox`](../../agents_memory/memory/index_outbox.py) `drain` retries it with backoff
+  (the compose `index-outbox` ops service). `rebuild --workspace <id>` copies a whole
+  workspace again. Forgotten memories and redacted claims are never copied again.
 - `delete_memory` purges the copy from the memory dataset and from the documents dataset,
-  where copies lived before 0.1.3. The one-shot
-  [`move_projections`](../../extensions/memory/move_projections.py) moves those older copies
+  where copies lived before 0.1.3. Only RAGFlow's "not found" answer counts as already
+  deleted; any other error is a failed delete, so retention keeps the row and retries. The one-shot
+  [`move_projections`](../../agents_memory/memory/move_projections.py) moves those older copies
   ([upgrade notes](../usage/upgrading-to-0.1.3-and-0.2-rc.md#upgrading-to-013)).
 
 Document search and listing never create a dataset. A `dataset_id` from another workspace
@@ -125,11 +140,32 @@ Maintenance jobs that must cross tenants use a third role, `am_maint`; see the
 ### Recall returns a summary, not a timeline
 
 `recall_investigation` returns a four-part envelope: `{what_matters_now, decided, still_open,
-why}` (see [`recall.py`](../../extensions/memory/recall.py)).
+why}` (see [`recall.py`](../../agents_memory/memory/recall.py)).
+
+- A `still_open` line is its summary alone. Why it is open is a code beside the summary, never an
+  English sentence on the line: with `with_items=true`, `items` repeats the first three parts as
+  codes (agents leave it off, so their recall is not twice the size; the Workbench and
+  agents_debate ask), so each client words them in its reader's language:
+  `what_matters_now: [{summary, tags}]` (`contested`, `risk_high`, `risk_critical`),
+  `decided: [{summary, kind}]` (`finding`, or `ruled_out` with `reason`),
+  `still_open: [{summary, gap}]` (`no_provenance` or `weak_evidence`) and `overflow`.
+  `budget_chars` packs `items` first: a client that asks for the codes keeps them, and the
+  lines, which say the same things again, wait for what is left. The English string lists stay
+  for one release.
+- With `narrative=false`, recall skips the model even when one is configured and words the
+  envelope deterministically (agents_debate sends it to stay inside its recall budget).
 
 - `why` carries **real citations**: source, quote and stance.
 - Each provenance claim attaches to its **single best-matching finding**, so near-duplicate
-  findings do not collect the same quotes twice or get marked `contested` too often.
+  findings do not collect the same quotes twice or get marked `contested` too often. The
+  match is made on the label both rows carry first: agents_debate writes a claim's label into
+  the `detail` of the finding that is the claim (`kind: claim`) and, with each citation, into
+  that citation's source metadata. The citation keeps its label on its own provenance row
+  (`claim_provenance.source_label`, migration 0026). The `sources` row is one per document and
+  holds only the newest citation's metadata, so it cannot say which claim a citation belongs
+  to: read from there, one document cited for two claims moved the first claim's citations to
+  the second. A citation recorded before 0026 has its label only where its source has that one
+  citation; every other citation without a label falls back to text overlap.
 
 **Try it:** [`RUNBOOK_ANALYST_DOGFOOD.md`](../RUNBOOK_ANALYST_DOGFOOD.md) has the MCP
 configuration, how the access key is passed, a one-investigation walkthrough and the recall and
@@ -240,8 +276,8 @@ in this checkout; it belongs to the orchestrator.
 
 ## What exists today
 
-- **The memory and provenance service is real** (`extensions/memory/`,
-  `extensions/auth/apikey.py`): durable, event-sourced, scoped and CI-gated. See
+- **The memory and provenance service is real** (`agents_memory/memory/`,
+  `agents_memory/auth/apikey.py`): durable, audited, scoped and CI-gated. See
   [The memory and provenance service](#the-memory-and-provenance-service) above.
 - **Team shared memory is real.** Teams, memberships, pinned keys, per-request membership
   checks, shared reads with author-only forget and redact plus an audited owner override, and

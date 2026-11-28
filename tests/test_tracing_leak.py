@@ -9,7 +9,7 @@ that evicts the oldest entries once the bound is exceeded.
 
 import importlib
 
-_tracing = importlib.import_module("extensions.platform.tracing")
+_tracing = importlib.import_module("agents_memory.platform.tracing")
 
 Tracer = _tracing.Tracer
 

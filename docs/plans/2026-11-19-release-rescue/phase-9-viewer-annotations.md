@@ -125,33 +125,56 @@ from extensions.memory import annotations
 from extensions.memory.errors import MemoryError
 from extensions.memory.server import build_server
 from extensions.memory._server_test_support import (
-    requires_db, _seed_team, _seed_membership, _new_team_tenant, _seed_two_member_team,
-    _remove_membership, _tool_fns, _StubIndex, _is_error)
+    requires_db,
+    _seed_team,
+    _seed_membership,
+    _new_team_tenant,
+    _seed_two_member_team,
+    _remove_membership,
+    _tool_fns,
+    _StubIndex,
+    _is_error,
+)
 
 pytestmark = requires_db
 OWNER, MEMBER = "u-owner-p9", "u-member-p9"
 
+
 def _team(conn):
-    t = _new_team_tenant(); _seed_team(conn, t)
-    _seed_membership(conn, t, OWNER, "owner"); _seed_membership(conn, t, MEMBER)
+    t = _new_team_tenant()
+    _seed_team(conn, t)
+    _seed_membership(conn, t, OWNER, "owner")
+    _seed_membership(conn, t, MEMBER)
     return Identity(t, OWNER), Identity(t, MEMBER)
 
+
 def _new(conn, who, vis):
-    return annotations.create_annotation(conn, who, dataset_id="ds", document_id="doc-1",
-                                         body=vis, visibility=vis)["annotation_id"]
+    return annotations.create_annotation(
+        conn, who, dataset_id="ds", document_id="doc-1", body=vis, visibility=vis
+    )["annotation_id"]
+
 
 def _rows(conn, who):
-    return {r["annotation_id"]: r for r in annotations.list_annotations(conn, who, document_id="doc-1")["annotations"]}
+    return {
+        r["annotation_id"]: r
+        for r in annotations.list_annotations(conn, who, document_id="doc-1")["annotations"]
+    }
+
 
 def test_rows_flag_mine_and_can_delete(conn):
     owner, member = _team(conn)
-    m_team, m_priv, o_team = _new(conn, member, "team"), _new(conn, member, "private"), _new(conn, owner, "team")
+    m_team, m_priv, o_team = (
+        _new(conn, member, "team"),
+        _new(conn, member, "private"),
+        _new(conn, owner, "team"),
+    )
     o, m = _rows(conn, owner), _rows(conn, member)
     assert m_priv not in o
     assert (o[m_team]["mine"], o[m_team]["can_delete"]) == (False, True)
     assert (o[o_team]["mine"], o[o_team]["can_delete"]) == (True, True)
     assert (m[o_team]["mine"], m[o_team]["can_delete"]) == (False, False)
     assert (m[m_priv]["mine"], m[m_priv]["can_delete"]) == (True, True)
+
 
 def test_can_delete_matches_delete_outcome(conn):
     owner, member = _team(conn)
@@ -168,17 +191,25 @@ def test_can_delete_matches_delete_outcome(conn):
             sp.rollback()
             assert ok is row["can_delete"], (caller.user, row["visibility"], row["mine"])
 
+
 def test_demoted_owner_loses_can_delete(conn):
-    owner, member = _team(conn); aid = _new(conn, member, "team")
-    conn.execute(sa.text("UPDATE agents_memory.memberships SET role='member' WHERE tenant=:t AND user_id=:u"),
-                 {"t": owner.tenant, "u": OWNER})
+    owner, member = _team(conn)
+    aid = _new(conn, member, "team")
+    conn.execute(
+        sa.text(
+            "UPDATE agents_memory.memberships SET role='member' WHERE tenant=:t AND user_id=:u"
+        ),
+        {"t": owner.tenant, "u": OWNER},
+    )
     assert _rows(conn, owner)[aid]["can_delete"] is False
+
 
 def test_personal_rows_are_mine_and_deletable(conn):
     me = Identity("u-solo-p9", "u-solo-p9")
     annotations.create_annotation(conn, me, dataset_id="ds", document_id="doc-1", body="x")
     (row,) = _rows(conn, me).values()
     assert (row["mine"], row["can_delete"]) == (True, True)
+
 
 def test_tool_rows_carry_flags_and_removed_member_gets_nothing(conn, repo):
     team, a, _b, key_a, _key_b = _seed_two_member_team(conn)
@@ -187,8 +218,12 @@ def test_tool_rows_carry_flags_and_removed_member_gets_nothing(conn, repo):
     (row,) = tools["list_annotations"](document_id="doc-1", api_key=key_a)["annotations"]
     assert (row["mine"], row["can_delete"]) == (True, True)
     _remove_membership(conn, team, a)
-    assert _is_error(tools["list_annotations"](document_id="doc-1", api_key=key_a), "WORKSPACE_NOT_AVAILABLE")
-    assert _is_error(tools["delete_annotation"](annotation_id=aid, api_key=key_a), "WORKSPACE_NOT_AVAILABLE")
+    assert _is_error(
+        tools["list_annotations"](document_id="doc-1", api_key=key_a), "WORKSPACE_NOT_AVAILABLE"
+    )
+    assert _is_error(
+        tools["delete_annotation"](annotation_id=aid, api_key=key_a), "WORKSPACE_NOT_AVAILABLE"
+    )
 ```
 
 - [x] **Step 2: Run it to verify it fails.** `$PYTEST extensions/memory/test_annotations_viewer_flags.py`.
@@ -509,7 +544,10 @@ def test_viewer_annotation_tools_get_the_session_identity_only_with_the_header(t
     path = f"/am/v1/tools/{tool}"
     assert may_inject_identity("POST", path, {"x-am-workbench": "1"}) is True
     assert may_inject_identity("POST", path, {}) is False
-    assert may_inject_identity("POST", path, {"x-am-workbench": "1", "authorization": "Bearer caller"}) is False
+    assert (
+        may_inject_identity("POST", path, {"x-am-workbench": "1", "authorization": "Bearer caller"})
+        is False
+    )
 ```
 
   The P5-8 locale test gains the 29 `amAnnotations.*` keys in its `KEYS` list.
@@ -827,79 +865,157 @@ test('without CSS.highlights it still lists notes and draws nothing', async () =
 ```python
 # tests/ui/test_ragflow_viewer_annotations.py
 import httpx, pytest
+
 pytestmark = pytest.mark.e2e
 
+
 def _enter(page, base, team_id):
-    r = page.request.put(f"{base}/workbench/session", data={"workspace_id": team_id},
-                         headers={"X-AM-Workbench": "1", "Origin": base})
+    r = page.request.put(
+        f"{base}/workbench/session",
+        data={"workspace_id": team_id},
+        headers={"X-AM-Workbench": "1", "Origin": base},
+    )
     assert r.status == 200
 
+
 def _rpc(base, key, tool, **args):
-    return httpx.post(f"{base}/am/v1/tools/{tool}", json=args, headers={"Authorization": f"Bearer {key}"}).json()
+    return httpx.post(
+        f"{base}/am/v1/tools/{tool}", json=args, headers={"Authorization": f"Bearer {key}"}
+    ).json()
+
 
 def _delete_all(base, key, team_id, doc_id):
-    for row in _rpc(base, key, "list_annotations", workspace_id=team_id, document_id=doc_id)["annotations"]:
-        _rpc(base, key, "delete_annotation", workspace_id=team_id, annotation_id=row["annotation_id"])
+    for row in _rpc(base, key, "list_annotations", workspace_id=team_id, document_id=doc_id)[
+        "annotations"
+    ]:
+        _rpc(
+            base, key, "delete_annotation", workspace_id=team_id, annotation_id=row["annotation_id"]
+        )
+
 
 def _annotate(page, comment):
-    page.wait_for_timeout(600)                                   # react-pdf-highlighter debounces 500 ms
+    page.wait_for_timeout(600)  # react-pdf-highlighter debounces 500 ms
     page.get_by_role("button", name="Annotate").click()
-    page.get_by_label("Comment").fill(comment); page.get_by_role("button", name="Save").click()
+    page.get_by_label("Comment").fill(comment)
+    page.get_by_role("button", name="Save").click()
     page.get_by_role("status").filter(has_text="Annotation saved").wait_for()
 
-def test_owner_annotates_pdf_and_highlight_survives_reload(ui_page, ui_base_url, owner_key, seeded_team, seeded_viewer_documents):
-    page = ui_page("en", "light", owner_key); _enter(page, ui_base_url, seeded_team["team_id"])
+
+def test_owner_annotates_pdf_and_highlight_survives_reload(
+    ui_page, ui_base_url, owner_key, seeded_team, seeded_viewer_documents
+):
+    page = ui_page("en", "light", owner_key)
+    _enter(page, ui_base_url, seeded_team["team_id"])
     try:
         page.goto(f"{ui_base_url}/document/{seeded_viewer_documents['pdf_id']}?ext=pdf")
-        page.locator(".textLayer span").first.select_text(); _annotate(page, "pdf-note")
+        page.locator(".textLayer span").first.select_text()
+        _annotate(page, "pdf-note")
         assert page.locator(".Highlight__part").count() >= 1
-        page.reload(); page.locator(".Highlight__part").first.wait_for()
-        page.locator(".Highlight__part").first.hover(); assert page.locator(".Highlight__popup").inner_text() == "pdf-note"
+        page.reload()
+        page.locator(".Highlight__part").first.wait_for()
+        page.locator(".Highlight__part").first.hover()
+        assert page.locator(".Highlight__popup").inner_text() == "pdf-note"
     finally:
-        _delete_all(ui_base_url, owner_key, seeded_team["team_id"], seeded_viewer_documents["pdf_id"])
+        _delete_all(
+            ui_base_url, owner_key, seeded_team["team_id"], seeded_viewer_documents["pdf_id"]
+        )
 
-def test_text_note_reanchors_after_reload(ui_page, ui_base_url, owner_key, seeded_team, seeded_viewer_documents):
-    page = ui_page("en", "dark", owner_key); _enter(page, ui_base_url, seeded_team["team_id"])
+
+def test_text_note_reanchors_after_reload(
+    ui_page, ui_base_url, owner_key, seeded_team, seeded_viewer_documents
+):
+    page = ui_page("en", "dark", owner_key)
+    _enter(page, ui_base_url, seeded_team["team_id"])
     try:
         page.goto(f"{ui_base_url}/document/{seeded_viewer_documents['txt_id']}?ext=txt")
-        page.locator("pre").evaluate("(el) => { const t = el.firstChild, i = t.data.indexOf('beta'); const r = document.createRange();"
-                                     " r.setStart(t, i); r.setEnd(t, i + 4); const s = getSelection(); s.removeAllRanges(); s.addRange(r);"
-                                     " el.dispatchEvent(new MouseEvent('mouseup', {bubbles: true})); }")
-        _annotate(page, "txt-note"); page.reload(); page.locator("pre").wait_for()
+        page.locator("pre").evaluate(
+            "(el) => { const t = el.firstChild, i = t.data.indexOf('beta'); const r = document.createRange();"
+            " r.setStart(t, i); r.setEnd(t, i + 4); const s = getSelection(); s.removeAllRanges(); s.addRange(r);"
+            " el.dispatchEvent(new MouseEvent('mouseup', {bubbles: true})); }"
+        )
+        _annotate(page, "txt-note")
+        page.reload()
+        page.locator("pre").wait_for()
         assert page.evaluate("CSS.highlights.get('am-annotation').size") == 1
     finally:
-        _delete_all(ui_base_url, owner_key, seeded_team["team_id"], seeded_viewer_documents["txt_id"])
+        _delete_all(
+            ui_base_url, owner_key, seeded_team["team_id"], seeded_viewer_documents["txt_id"]
+        )
+
 
 def test_member_cannot_delete_owner_team_note_and_owner_can_delete_member_note(
-        ui_page, ui_base_url, owner_key, member_key, seeded_team, seeded_viewer_documents):
+    ui_page, ui_base_url, owner_key, member_key, seeded_team, seeded_viewer_documents
+):
     team, doc = seeded_team["team_id"], seeded_viewer_documents["txt_id"]
-    _rpc(ui_base_url, owner_key, "create_annotation", workspace_id=team, document_id=doc, quote="alpha", body="owner-note", visibility="team")
-    _rpc(ui_base_url, member_key, "create_annotation", workspace_id=team, document_id=doc, quote="gamma", body="member-note", visibility="team")
+    _rpc(
+        ui_base_url,
+        owner_key,
+        "create_annotation",
+        workspace_id=team,
+        document_id=doc,
+        quote="alpha",
+        body="owner-note",
+        visibility="team",
+    )
+    _rpc(
+        ui_base_url,
+        member_key,
+        "create_annotation",
+        workspace_id=team,
+        document_id=doc,
+        quote="gamma",
+        body="member-note",
+        visibility="team",
+    )
     try:
-        member = ui_page("en", "light", member_key); _enter(member, ui_base_url, team)
-        member.goto(f"{ui_base_url}/document/{doc}?ext=txt"); member.get_by_role("button", name="Annotations").click()
-        assert member.get_by_role("listitem").filter(has_text="owner-note").get_by_role("button", name="Delete…").count() == 0
-        owner = ui_page("en", "light", owner_key); _enter(owner, ui_base_url, team)
-        owner.goto(f"{ui_base_url}/document/{doc}?ext=txt"); owner.get_by_role("button", name="Annotations").click()
-        owner.get_by_role("listitem").filter(has_text="member-note").get_by_role("button", name="Delete…").click()
-        dialog = owner.get_by_role("alertdialog"); assert "audit log" in dialog.inner_text()
+        member = ui_page("en", "light", member_key)
+        _enter(member, ui_base_url, team)
+        member.goto(f"{ui_base_url}/document/{doc}?ext=txt")
+        member.get_by_role("button", name="Annotations").click()
+        assert (
+            member.get_by_role("listitem")
+            .filter(has_text="owner-note")
+            .get_by_role("button", name="Delete…")
+            .count()
+            == 0
+        )
+        owner = ui_page("en", "light", owner_key)
+        _enter(owner, ui_base_url, team)
+        owner.goto(f"{ui_base_url}/document/{doc}?ext=txt")
+        owner.get_by_role("button", name="Annotations").click()
+        owner.get_by_role("listitem").filter(has_text="member-note").get_by_role(
+            "button", name="Delete…"
+        ).click()
+        dialog = owner.get_by_role("alertdialog")
+        assert "audit log" in dialog.inner_text()
         dialog.get_by_role("button", name="Delete…").click()
         owner.get_by_role("status").filter(has_text="Annotation deleted").wait_for()
         assert owner.get_by_text("member-note").count() == 0
     finally:
-        _delete_all(ui_base_url, owner_key, team, doc); _delete_all(ui_base_url, member_key, team, doc)
+        _delete_all(ui_base_url, owner_key, team, doc)
+        _delete_all(ui_base_url, member_key, team, doc)
 
-def test_zh_keyboard_path_creates_a_note(ui_page, ui_base_url, member_key, seeded_team, seeded_viewer_documents):
-    page = ui_page("zh", "light", member_key); _enter(page, ui_base_url, seeded_team["team_id"])
+
+def test_zh_keyboard_path_creates_a_note(
+    ui_page, ui_base_url, member_key, seeded_team, seeded_viewer_documents
+):
+    page = ui_page("zh", "light", member_key)
+    _enter(page, ui_base_url, seeded_team["team_id"])
     try:
         page.goto(f"{ui_base_url}/document/{seeded_viewer_documents['txt_id']}?ext=txt")
-        toggle = page.get_by_role("button", name="批注"); toggle.focus(); page.keyboard.press("Enter")
-        page.get_by_role("button", name="新建批注").focus(); page.keyboard.press("Enter")
-        page.get_by_label("评论").fill("kbd-note"); page.get_by_role("button", name="保存").press("Enter")
+        toggle = page.get_by_role("button", name="批注")
+        toggle.focus()
+        page.keyboard.press("Enter")
+        page.get_by_role("button", name="新建批注").focus()
+        page.keyboard.press("Enter")
+        page.get_by_label("评论").fill("kbd-note")
+        page.get_by_role("button", name="保存").press("Enter")
         page.get_by_role("status").filter(has_text="批注已保存").wait_for()
         assert page.get_by_text("kbd-note").count() == 1
     finally:
-        _delete_all(ui_base_url, member_key, seeded_team["team_id"], seeded_viewer_documents["txt_id"])
+        _delete_all(
+            ui_base_url, member_key, seeded_team["team_id"], seeded_viewer_documents["txt_id"]
+        )
 ```
 
   Acceptance (`scripts/acceptance/scenarios/documents.py`, after the existing uploads; the

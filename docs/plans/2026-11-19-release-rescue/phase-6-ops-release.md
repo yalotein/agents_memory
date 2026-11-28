@@ -81,15 +81,25 @@
   ```python
   def test_every_compose_variable_is_documented_in_secrets_example():
       example = (ROOT / "secrets.env.example").read_text()
-      missing = {n for n in compose_variables(ROOT)
-                 if not re.search(rf"^#?\s*{n}=", example, re.M)}
+      missing = {n for n in compose_variables(ROOT) if not re.search(rf"^#?\s*{n}=", example, re.M)}
       assert missing == set()
+
 
   def test_service_key_is_blank_in_the_example():
       assert re.search(r"^RAGFLOW_API_KEY=$", (ROOT / "secrets.env.example").read_text(), re.M)
 
-  MAIL_VARS = ("MAIL_BACKEND", "MAIL_FROM", "RESEND_API_KEY", "SMTP_HOST", "SMTP_PORT",
-               "SMTP_USERNAME", "SMTP_PASSWORD", "AM_PUBLIC_URL")
+
+  MAIL_VARS = (
+      "MAIL_BACKEND",
+      "MAIL_FROM",
+      "RESEND_API_KEY",
+      "SMTP_HOST",
+      "SMTP_PORT",
+      "SMTP_USERNAME",
+      "SMTP_PASSWORD",
+      "AM_PUBLIC_URL",
+  )
+
 
   def test_mail_vars_reach_platform_only_and_are_in_section_6():
       # section 6 of secrets.env.example is written by P3-11
@@ -161,39 +171,64 @@
       errors, _ = check_prerequisites(ROOT, {}, (2, 15, 1))
       assert errors == ["Docker Compose 2.20.0 or newer is required (found 2.15.1)"]
 
+
   def test_missing_compose_is_an_error():
       errors, _ = check_prerequisites(ROOT, {}, None)
       assert "Docker Compose v2 was not found" in errors[0]
+
 
   def test_native_needs_built_ui(tmp_path):
       errors, _ = check_prerequisites(tmp_path, {}, (2, 29, 7), native=True)
       assert any("ragflow/web/dist/index.html" in e and "22.12" in e for e in errors)
 
+
   def test_warnings_for_empty_service_key_and_host_gateway():
       _, warnings = check_prerequisites(ROOT, {"RAGFLOW_API_KEY": ""}, (2, 29, 7))
-      assert [w.split(":")[0] for w in warnings] == ["RAGFLOW_API_KEY", "AM_PLATFORM_RAGFLOW_URL", "MAIL_BACKEND"]
+      assert [w.split(":")[0] for w in warnings] == [
+          "RAGFLOW_API_KEY",
+          "AM_PLATFORM_RAGFLOW_URL",
+          "MAIL_BACKEND",
+      ]
+
 
   def test_docker_network_silences_the_host_gateway_warning():
-      env = {"RAGFLOW_API_KEY": "x",
-             "AM_RAGFLOW_DOCKER_NETWORK": "docker_ragflow", "AM_PLATFORM_RAGFLOW_URL": "http://ragflow-cpu:9380"}
-      assert check_prerequisites(ROOT, env | {"MAIL_BACKEND": "smtp", "SMTP_HOST": "mx", "MAIL_FROM": "a@b.c"}, (2, 20, 0)) == ([], [])
+      env = {
+          "RAGFLOW_API_KEY": "x",
+          "AM_RAGFLOW_DOCKER_NETWORK": "docker_ragflow",
+          "AM_PLATFORM_RAGFLOW_URL": "http://ragflow-cpu:9380",
+      }
+      assert check_prerequisites(
+          ROOT, env | {"MAIL_BACKEND": "smtp", "SMTP_HOST": "mx", "MAIL_FROM": "a@b.c"}, (2, 20, 0)
+      ) == ([], [])
 
-  @pytest.mark.parametrize("mail", [{"MAIL_BACKEND": "sendgrid"},
-                                    {"MAIL_BACKEND": "resend", "MAIL_FROM": "a@b.c"},
-                                    {"MAIL_BACKEND": "smtp", "MAIL_FROM": "a@b.c"}])
+
+  @pytest.mark.parametrize(
+      "mail",
+      [
+          {"MAIL_BACKEND": "sendgrid"},
+          {"MAIL_BACKEND": "resend", "MAIL_FROM": "a@b.c"},
+          {"MAIL_BACKEND": "smtp", "MAIL_FROM": "a@b.c"},
+      ],
+  )
   def test_bad_mail_config_is_an_error(mail):
       errors, _ = check_prerequisites(ROOT, mail, (2, 29, 7))
       assert any(e.startswith("MAIL_BACKEND") for e in errors)
+
 
   def test_mail_none_warns():
       _, warnings = check_prerequisites(ROOT, {"RAGFLOW_API_KEY": "x"}, (2, 29, 7))
       assert "MAIL_BACKEND: none, invites and password resets need am accounts link" in warnings
 
-  @pytest.mark.parametrize("raw,expected", [("2.29.7\n", (2, 29, 7)), ("v2.20.0", (2, 20, 0)), ("garbage", None)])
+
+  @pytest.mark.parametrize(
+      "raw,expected", [("2.29.7\n", (2, 29, 7)), ("v2.20.0", (2, 20, 0)), ("garbage", None)]
+  )
   def test_compose_version_parsing(monkeypatch, raw, expected): ...  # fake subprocess.run returns raw
 
-  def test_check_exits_1_before_compose_on_errors(tmp_path, monkeypatch, capsys):
-      ...  # compose_version -> (2, 15, 1); fake_run must not be called; main() == 1; stderr starts "error: "
+
+  def test_check_exits_1_before_compose_on_errors(
+      tmp_path, monkeypatch, capsys
+  ): ...  # compose_version -> (2, 15, 1); fake_run must not be called; main() == 1; stderr starts "error: "
   ```
 - [x] **Step 2: Run it to verify it fails**: `PYTEST tests/test_platform_deploy.py`. Expected:
   `ImportError: cannot import name 'check_prerequisites'`.
@@ -257,14 +292,19 @@
           for port in svc.get("ports", []):
               assert str(port).startswith(("${RAGFLOW_BIND_HOST:-127.0.0.1}:", "127.0.0.1:")), port
 
+
   def test_env_example_is_tracked_with_blank_passwords():
       env = parse_env((RAGFLOW / "docker/.env.example").read_text())
       assert all(env[k] == "" for k in RAGFLOW_DOCKER_REQUIRED)
       assert env["RAGFLOW_BIND_HOST"] == "127.0.0.1"
-      assert not any("infini_rag" + "_flow" in v for v in env.values())  # split so the scanner skips the plan text
+      assert not any(
+          "infini_rag" + "_flow" in v for v in env.values()
+      )  # split so the scanner skips the plan text
+
 
   # tests/test_platform_deploy.py
-  def test_render_ragflow_env_requires_passwords_and_never_overwrites(tmp_path): ...
+  def test_render_ragflow_env_requires_passwords_and_never_overwrites(tmp_path):
+      ...
       # copy .env.example into tmp_path/ragflow/docker; secrets.env lacks REDIS_PASSWORD -> RuntimeError naming it
       # REDIS_PASSWORD=CHANGEME-x counts as missing; full secrets -> file mode 0o600, MYSQL_PASSWORD copied
       # second call -> RuntimeError("ragflow/docker/.env exists"); a symlinked .env -> RuntimeError
@@ -407,19 +447,30 @@
 
   ```python
   def _changed() -> list[str]:
-      out = subprocess.run(["git", "diff", "--name-only", "1fc9fa9...HEAD", "--", "ragflow/"],
-                           cwd=ROOT, capture_output=True, text=True)
+      out = subprocess.run(
+          ["git", "diff", "--name-only", "1fc9fa9...HEAD", "--", "ragflow/"],
+          cwd=ROOT,
+          capture_output=True,
+          text=True,
+      )
       assert out.returncode == 0, "needs full history (run in the worktree, not a depth-1 clone)"
       return out.stdout.split()
+
 
   def test_every_vendored_change_is_ledgered():
       ledger = (RAGFLOW / "UPSTREAM.md").read_text()
       assert [p for p in _changed() if p not in ledger] == []
 
+
   def test_modified_vendored_code_carries_notice():
-      code = [p for p in _changed() + list(LEGACY_MODIFIED)
-              if p.endswith((".py", ".ts", ".tsx", ".yml", ".yaml", ".example"))]
-      assert [p for p in code if NOTICE_MARK not in "".join((ROOT / p).read_text().splitlines(True)[:20])] == []
+      code = [
+          p
+          for p in _changed() + list(LEGACY_MODIFIED)
+          if p.endswith((".py", ".ts", ".tsx", ".yml", ".yaml", ".example"))
+      ]
+      assert [
+          p for p in code if NOTICE_MARK not in "".join((ROOT / p).read_text().splitlines(True)[:20])
+      ] == []
   ```
 - [x] **Step 2: Run it to verify it fails**: `PYTEST tests/test_vendored_ragflow.py -k "ledgered or notice"`.
   Expected: the ledger test lists the release paths with no full-path entry, and the notice
@@ -471,18 +522,24 @@
   @requires_db
   def test_enforce_all_covers_every_team_with_a_policy(conn):
       a, b, c = (_seed_team(conn, owner="u_o") for _ in range(3))
-      _seed_policy(conn, team=a, days=30); _seed_policy(conn, team=b, days=30)
+      _seed_policy(conn, team=a, days=30)
+      _seed_policy(conn, team=b, days=30)
       out = enforce_all(conn, None, actor="ops-retention")
       teams = {s["team"] for s in out["teams"]}
       assert {a, b} <= teams and c not in teams and out["failed"] == []
       assert all(s["dry_run"] is False for s in out["teams"])
 
+
   @requires_db
-  def test_failures_are_reported_per_team(conn, failing_ragflow_fake):  # the P3-1 recording fake, deletes raise
+  def test_failures_are_reported_per_team(
+      conn, failing_ragflow_fake
+  ):  # the P3-1 recording fake, deletes raise
       ...  # team with an expired document -> out["failed"] == [{"team": t, "error": ...}] and exit_code(out) == 1
+
 
   def test_bad_actor_is_a_usage_error():
       assert main(["--by", "bad id"]) == 2
+
 
   # tests/test_platform_deploy.py
   def test_retention_runs_the_profiled_service(tmp_path, monkeypatch):
@@ -553,31 +610,61 @@
   RPC = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
   HDR = {"accept": "application/json, text/event-stream", "content-type": "application/json"}
 
+
   @requires_db
   def test_tools_list_needs_bearer_and_matches_registry(platform_client, personal_key):
       r = platform_client.post("/am/v1/mcp/", json=RPC, headers=HDR)
       assert r.status_code == 401 and r.headers["www-authenticate"].startswith("Bearer")
-      r = platform_client.post("/am/v1/mcp/", json=RPC, headers={**HDR, "Authorization": f"Bearer {personal_key}"})
+      r = platform_client.post(
+          "/am/v1/mcp/", json=RPC, headers={**HDR, "Authorization": f"Bearer {personal_key}"}
+      )
       tools = r.json()["result"]["tools"]
       assert {t["name"] for t in tools} == {v.mcp for v in VERBS if v.mcp} and len(tools) == 26
-      assert not any({"api_key", "key_alias", "dataset_id"} & t["inputSchema"].get("properties", {}).keys() for t in tools)
+      assert not any(
+          {"api_key", "key_alias", "dataset_id"} & t["inputSchema"].get("properties", {}).keys()
+          for t in tools
+      )
+
 
   @requires_db
   def test_call_runs_as_the_bearer_not_an_argument(platform_client, personal_key, other_personal_key):
-      call = {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-              "params": {"name": "list_workspaces", "arguments": {"api_key": other_personal_key}}}
-      out = platform_client.post("/am/v1/mcp/", json=call, headers={**HDR, "Authorization": f"Bearer {personal_key}"}).json()
-      assert _personal_workspace_id(personal_key) in {w["workspace_id"] for w in out["result"]["structuredContent"]["workspaces"]}
+      call = {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "method": "tools/call",
+          "params": {"name": "list_workspaces", "arguments": {"api_key": other_personal_key}},
+      }
+      out = platform_client.post(
+          "/am/v1/mcp/", json=call, headers={**HDR, "Authorization": f"Bearer {personal_key}"}
+      ).json()
+      assert _personal_workspace_id(personal_key) in {
+          w["workspace_id"] for w in out["result"]["structuredContent"]["workspaces"]
+      }
       assert _personal_workspace_id(other_personal_key) not in str(out)
 
+
   @requires_db
-  def test_removed_member_pinned_key_gets_the_live_principal_answer(platform_client, removed_member_pinned_key):
-      me = platform_client.get("/am/v1/me", headers={"Authorization": f"Bearer {removed_member_pinned_key}"})
-      r = platform_client.post("/am/v1/mcp/", json=RPC, headers={**HDR, "Authorization": f"Bearer {removed_member_pinned_key}"})
-      assert r.status_code == me.status_code == 404 and r.json()["error"]["code"] == me.json()["error"]["code"]
+  def test_removed_member_pinned_key_gets_the_live_principal_answer(
+      platform_client, removed_member_pinned_key
+  ):
+      me = platform_client.get(
+          "/am/v1/me", headers={"Authorization": f"Bearer {removed_member_pinned_key}"}
+      )
+      r = platform_client.post(
+          "/am/v1/mcp/",
+          json=RPC,
+          headers={**HDR, "Authorization": f"Bearer {removed_member_pinned_key}"},
+      )
+      assert (
+          r.status_code == me.status_code == 404
+          and r.json()["error"]["code"] == me.json()["error"]["code"]
+      )
+
 
   # tests/test_web_gateway_identity.py
-  def test_gateway_never_injects_cookie_identity_into_mcp(entered):  # cookie + X-AM-Workbench: 1, no Authorization
+  def test_gateway_never_injects_cookie_identity_into_mcp(
+      entered,
+  ):  # cookie + X-AM-Workbench: 1, no Authorization
       entered.client.post("/am/v1/mcp/", json=RPC, headers={"x-am-workbench": "1"})
       assert "authorization" not in entered.platform_requests[-1].headers
   ```
@@ -664,11 +751,21 @@
       line = next(m for m in caplog.messages if "decision=deny" in m)
       assert "code=ROUTE_NOT_ALLOWED" in line and "path=/files " in line
       assert f"workspace={entered.workspace_id}" in line and r.json()["error"]["request_id"] in line
-      for secret in (entered.key, entered.cookie_value, "test-service-token", entered.account_id, "secret=q"):
+      for secret in (
+          entered.key,
+          entered.cookie_value,
+          "test-service-token",
+          entered.account_id,
+          "secret=q",
+      ):
           assert secret not in caplog.text
 
+
   @requires_db
-  def test_session_open_and_close_are_logged(entered, caplog): ...  # DELETE /workbench/session -> decision=session_close
+  def test_session_open_and_close_are_logged(
+      entered, caplog
+  ): ...  # DELETE /workbench/session -> decision=session_close
+
 
   @requires_db
   def test_forwards_use_stream_pool_and_policy_calls_short_pool(entered):
@@ -820,7 +917,9 @@
 
   ```python
   def test_no_binary_media_tracked_under_docs():
-      tracked = subprocess.run(["git", "ls-files", "docs"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+      tracked = subprocess.run(
+          ["git", "ls-files", "docs"], cwd=ROOT, capture_output=True, text=True, check=True
+      ).stdout.split()
       videos = [p for p in tracked if p.endswith((".mp4", ".mov", ".webm", ".gif"))]
       images = [p for p in tracked if p.startswith("docs/assets/") and p.endswith((".png", ".jpg"))]
       assert videos + images == []

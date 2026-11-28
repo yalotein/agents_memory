@@ -12,8 +12,8 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
-rl = importlib.import_module("extensions.platform.rate_limit")
-tracing = importlib.import_module("extensions.platform.tracing")
+rl = importlib.import_module("agents_memory.platform.rate_limit")
+tracing = importlib.import_module("agents_memory.platform.tracing")
 
 
 def _request(headers: dict[str, str], client: tuple[str, int] | None) -> Request:
@@ -55,9 +55,7 @@ def test_xff_honored_when_peer_in_allowlist() -> None:
     """Behind a trusted proxy (CIDR entry), XFF/X-Real-IP identify the real client."""
     middleware = _make_middleware(trusted_proxies=("10.0.0.0/8",))
 
-    forwarded = _request(
-        {"X-Forwarded-For": "203.0.113.7, 10.1.2.3"}, ("10.1.2.3", 5000)
-    )
+    forwarded = _request({"X-Forwarded-For": "203.0.113.7, 10.1.2.3"}, ("10.1.2.3", 5000))
     assert middleware._get_client_ip(forwarded) == "203.0.113.7"
 
     real_ip = _request({"X-Real-IP": "203.0.113.8"}, ("10.1.2.3", 5000))
@@ -229,7 +227,13 @@ def test_rate_limit_unset_preserves_default(monkeypatch):
 
 def test_hardening_modules_bounded_and_dead_code_gone():
     pkg = Path(rl.__file__).parent
-    for name in ("rate_limit.py", "rate_limit_buckets.py", "circuit_breaker.py", "tracing.py", "tracing_models.py"):
+    for name in (
+        "rate_limit.py",
+        "rate_limit_buckets.py",
+        "circuit_breaker.py",
+        "tracing.py",
+        "tracing_models.py",
+    ):
         assert len((pkg / name).read_text().splitlines()) <= 500, name
     assert not any(hasattr(rl, n) for n in ("rate_limit", "circuit_breaker", "main"))
     assert not any(hasattr(tracing, n) for n in ("traced", "span", "async_span", "main"))
@@ -243,8 +247,16 @@ def test_middleware_limits_follow_env(monkeypatch):
     monkeypatch.setenv("RATE_LIMIT_PER_MINUTE", "900")
     monkeypatch.setenv("RATE_LIMIT_IP_PER_MINUTE", "600")
     cfg = rl.MiddlewareConfig()
-    assert (cfg.rate_limit_per_second, cfg.rate_limit_per_minute, cfg.ip_limit_per_minute) == (40.0, 900, 600)
+    assert (cfg.rate_limit_per_second, cfg.rate_limit_per_minute, cfg.ip_limit_per_minute) == (
+        40.0,
+        900,
+        600,
+    )
     for name in ("RATE_LIMIT_PER_SECOND", "RATE_LIMIT_PER_MINUTE", "RATE_LIMIT_IP_PER_MINUTE"):
         monkeypatch.delenv(name)
     cfg = rl.MiddlewareConfig()
-    assert (cfg.rate_limit_per_second, cfg.rate_limit_per_minute, cfg.ip_limit_per_minute) == (10.0, 100, 50)
+    assert (cfg.rate_limit_per_second, cfg.rate_limit_per_minute, cfg.ip_limit_per_minute) == (
+        10.0,
+        100,
+        50,
+    )

@@ -26,7 +26,7 @@ You need three things.
 update the schema, run:
 
 ```bash
-python -m extensions.memory.migrate
+python -m agents_memory.memory.migrate
 ```
 
 **A personal access key.** An *access key* is a secret that starts with `sk_am_` and tells
@@ -49,7 +49,7 @@ hash), so save it right away as `AGENTS_MEMORY_API_KEY`.
 | `AGENTS_MEMORY_DSN` | The runtime connection string for the `am_app` role (`search_path=agents_memory`). The server uses it. |
 | `AGENTS_MEMORY_API_KEY` | The `sk_am_` key you just created. There is no seeded or demo key. |
 
-Also install the project, which brings in the `mcp` SDK: `pip install -e .[dev]`.
+Also install the project, which brings in the `mcp` SDK: `pip install -e ".[dev]"`.
 
 ## 2. Connect your assistant
 
@@ -61,7 +61,7 @@ the connection string reaches the server without putting any secret in this JSON
   "mcpServers": {
     "agents_memory": {
       "command": "bash",
-      "args": ["-lc", "set -a; . secrets.env; set +a; exec python -m extensions.memory mcp serve"],
+      "args": ["-lc", "set -a; . secrets.env; set +a; exec python -m agents_memory.memory mcp serve"],
       "cwd": "/absolute/path/to/agents_memory"
     }
   }
@@ -143,7 +143,7 @@ should get a summary on four axes, not a timeline of every event:
 |---|---|---|
 | `what_matters_now` | Open findings, ranked. Contested and high-risk ones come first and are tagged. A finding with any contradicting evidence, or only uncertain evidence, is tagged `[contested]`. | `"… rotary coupling we use [high risk]"` |
 | `decided` | Settled findings, plus every ruled-out direction with its reason. | `"Ruled out: Design-around via magnetic coupling — fails the torque spec"` |
-| `still_open` | Open findings that have no supporting evidence yet. | `"… possible prior art (no provenance recorded yet)"` |
+| `still_open` | Open findings that have no supporting evidence yet. A line is the summary alone; pass `with_items=true` to get each one's gap as a code beside it (`no_provenance` or `weak_evidence`). | `"… possible prior art"` |
 | `why` | Real citations (source, stance and quote), not a count. | `… — support via US-1234567: "a rotary coupling comprising …"` |
 
 To check provenance, call `get_provenance` for the claim *"US-1234567 claim 1 reads on our

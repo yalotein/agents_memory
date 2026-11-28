@@ -26,12 +26,12 @@ import sys
 import uuid
 from pathlib import Path
 
-import requests
+import httpx
 
 # Config
 BASE_URL = os.getenv("AGENT_URL", "http://127.0.0.1:8009").rstrip("/")
 
-# Session store convention mirrors extensions/memory/cli/remote.py (credentials.json):
+# Session store convention mirrors agents_memory/memory/cli/remote.py (credentials.json):
 # ~/.config/agents_memory/, mode 0600, env override for tests/tools. Resolved
 # per call (not at import) so HOME changes are honored.
 SESSION_PATH_ENV = "AGENTS_MEMORY_SESSION"
@@ -126,9 +126,9 @@ def resolve_api_key() -> str:
     return key
 
 
-def send_message(api_key: str, thread_id: str, message: str) -> requests.Response:
+def send_message(api_key: str, thread_id: str, message: str) -> httpx.Response:
     """Send one chat turn to the platform's agent route; the session id is the thread id."""
-    return requests.post(
+    return httpx.post(
         f"{BASE_URL}/am/v1/agent/messages",
         headers={"Authorization": f"Bearer {api_key}"},
         json={"thread_id": thread_id, "message": message},
@@ -175,13 +175,15 @@ def main(argv: list[str] | None = None) -> int:
                     if recalled or cited:
                         print(f"{YELLOW}[Recalled {len(recalled)}, cited {len(cited)}]{RESET}")
                 elif response.status_code == 401:
-                    print(f"{RED}Unauthorized (401): the key is missing, revoked or expired.{RESET}")
+                    print(
+                        f"{RED}Unauthorized (401): the key is missing, revoked or expired.{RESET}"
+                    )
                     print("Set AGENTS_MEMORY_API_KEY to a valid access key (am keys create).")
                 else:
                     print(f"{RED}Error: HTTP {response.status_code}{RESET}")
                     print(response.text)
 
-            except requests.Timeout:
+            except httpx.TimeoutException:
                 print(f"{RED}Request timed out{RESET}")
             except Exception as e:
                 print(f"{RED}Request failed: {e}{RESET}")

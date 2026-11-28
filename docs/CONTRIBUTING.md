@@ -56,7 +56,14 @@ bash scripts/gate_local.sh             # full gate, including the image build
 bash scripts/gate_local.sh --only ruff # one step; --no-db skips the DB steps
 ```
 
-The steps are `ruff`, `secrets`, `collect`, `unit`, `memory-gates`, `platform-db`, `e2e`,
+Turn on the tracked pre-push hook once per clone. It runs the fast gate and refuses the
+push when the gate fails:
+
+```bash
+git config core.hooksPath scripts/hooks
+```
+
+The steps are `ruff`, `lock`, `secrets`, `collect`, `unit`, `memory-gates`, `platform-db`, `e2e`, `restore`,
 `coverage`, `js` and `image`. Every step runs even if an earlier one fails. The output ends
 with a `== gate_local summary ==` block: one `PASS`, `FAIL` or `SKIP` line per step, the
 commit, and the folder with the logs. Release evidence needs `mode: full`, `dirty=no`,
@@ -65,10 +72,13 @@ commit, and the folder with the logs. Release evidence needs `mode: full`, `dirt
 What you need on the machine:
 
 - A `.venv` with `pip install -e ".[dev]"`.
-- `psql` and Apple Container, so the gate can start and remove a throwaway Postgres. Or
+- `psql` and a container runtime (`container` or `docker` on `PATH`), so the gate can start
+  and remove a throwaway Postgres. Or
   export `AGENTS_MEMORY_TEST_QA_DSN` plus the provisioning settings that
   `scripts/ci/run_memory_gates.sh` requires.
-- Node 20+ for the Workbench JavaScript syntax check.
+- Node 20+ for the Workbench JavaScript syntax check, and Chromium for Playwright
+  (`.venv/bin/python -m playwright install chromium`) for its keyboard walk. Without it the
+  `js` step fails; it never skips.
 - Docker with the Compose plugin 2.24.1 or newer for the image step (`--fast` skips it).
 
 The full step list, options and exit codes are in
@@ -77,7 +87,7 @@ The full step list, options and exit codes are in
 ### What the gate runs
 
 If you want to run the same checks by hand, this is the equivalent. It uses throwaway
-Postgres values only, never real secrets. In it, `$C` is the Apple Container CLI, `$PY` is
+Postgres values only, never real secrets. In it, `$C` is the container runtime (`container` or `docker`), `$PY` is
 `.venv/bin/python`, and `<floor>` is the coverage floor (`COV_FLOOR` in
 `scripts/gate_local.sh`).
 
@@ -94,25 +104,30 @@ export AGENTS_MEMORY_MIGRATE_DSN=postgresql://am_migrate:ci_am_migrate_pw@127.0.
 export AGENTS_MEMORY_DSN=postgresql://am_app:ci_am_app_pw@127.0.0.1:55432/agents_memory_qa
 export AGENTS_MEMORY_TEST_QA_DSN=$AGENTS_MEMORY_DSN AGENTS_MEMORY_REQUIRE_DB=1
 PATH="$PWD/.venv/bin:$PATH" bash scripts/ci/run_memory_gates.sh                # memory-gates step 1
-$PY -m pytest -q -m 'not e2e and not ragflow' tests extensions/platform extensions/testing
-$PY -m pytest -q -m e2e
+$PY -m pytest -q -m 'not e2e and not ragflow and not browser' tests agents_memory/platform agents_memory/testing
+$PY -m pytest -q -rs -m 'e2e or ragflow'
 env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_DSN -u AGENTS_MEMORY_REQUIRE_DB sh -c '
-  .venv/bin/ruff check . && .venv/bin/python scripts/security/scan_secrets.py --tracked --fail-on-defaults &&
+  .venv/bin/ruff check . && .venv/bin/ruff format --check . && uv lock --check &&
+  uv export --frozen --extra agent --no-dev --no-emit-project | diff deploy/requirements.platform.lock - &&
+  .venv/bin/python scripts/security/scan_secrets.py --tracked --fail-on-defaults &&
   .venv/bin/python -m pytest -p no:cacheprovider --collect-only -q &&
-  .venv/bin/python -m pytest -p no:cacheprovider -q -m "not e2e and not ragflow" --cov=extensions --cov-report=term --cov-fail-under=<floor>'
+  .venv/bin/python -m pytest -p no:cacheprovider -q -m "not e2e and not ragflow and not browser" --cov=agents_memory --cov-report=term --cov-fail-under=<floor>'
+$PY -m pytest -q -m browser tests/test_workbench_keyboard_walk.py   # js step: the keyboard walk
 $C stop am-qa-pg && $C rm am-qa-pg
+C=$C DRILL_PG_PORT=55434 bash scripts/ci/restore_drill.sh   # restore step: own container, removed on exit
 ```
 
 The block starts a Postgres 16 container on `127.0.0.1:55432`, runs the memory gates, the
-database-backed and end-to-end tests, then lint, the secret scan and the unit tests with
-coverage, and finally removes the container.
+database-backed and end-to-end tests, then lint, the secret scan, the unit tests with
+coverage and the Workbench keyboard walk, and finally removes the container.
 
 ### Releases
 
 A release tag needs the summary block of a full `bash scripts/gate_local.sh` run pasted
 into its changelog: mode full, `dirty=no`, result `PASS`, and the commit equal to the
-tagged commit. Since 0.2.2, a release also needs two passing runs of the
-[acceptance suite](usage/acceptance.md). A changelog that says no tests were run
+tagged commit. Since 0.2.2, a release also needs two passing runs in a row of the
+[acceptance suite](usage/acceptance.md), within at most three release runs of the tagged
+commit ([the release rule](usage/acceptance.md#the-release-rule)). A changelog that says no tests were run
 blocks the release. The checklist for each release is the
 [release gate record](plans/2026-11-17-github-refresh.md#release-gate-record).
 

@@ -62,10 +62,10 @@ def _crypt():
 
 
 def test_fresh_registration_resolves_embedding_without_fix(conn, tmp_path, ragflow_qa_target):
-    import requests
+    import httpx
 
     email = f"fresh-tenant-{uuid.uuid4().hex[:10]}@example.test"
-    r = requests.post(
+    r = httpx.post(
         f"{ragflow_qa_target['base_url']}/api/v1/users",
         json={"email": email, "nickname": "fresh-tenant", "password": _crypt()("Throwaway-Pass-1")},
         timeout=30,
@@ -137,7 +137,8 @@ def test_fresh_registration_resolves_embedding_without_fix(conn, tmp_path, ragfl
             (user_id,),
         )
         cur.execute(
-            "delete from tenant_model_instance where provider_id in (select id from tenant_model_provider where tenant_id=%s)",
+            "delete from tenant_model_instance where provider_id in (select id from "
+            "tenant_model_provider where tenant_id=%s)",
             (user_id,),
         )
         cur.execute("delete from tenant_model_provider where tenant_id=%s", (user_id,))

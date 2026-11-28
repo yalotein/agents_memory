@@ -107,7 +107,7 @@ the step recalls and remembers across the team, and the response shows `tenant_i
 duplicate the MCP surface with a second auth contract. The front door is where agents
 *converse*; the memory verbs reach the same store through MCP, the Skill or the CLI.
 
-**MCP (`python -m extensions.memory`): the full memory surface.** It has all 16
+**MCP (`python -m agents_memory.memory`): the full memory surface.** It has all 16
 personal-memory tools plus retrieval and the three corpus-ingest tools, and since 2026-09-28
 team discovery with `list_my_teams` (registered after the annotation tools; `TOOL_ORDER` in
 `server.py` sets the order, memory verbs first). The server owns authentication
@@ -146,11 +146,11 @@ personal notes (`remember`, `forget`), redact personal data (`redact-quote`), an
 keys (`keys … --local`) and sign in. Writes shaped for agents (`record-finding` and the
 others) and agent conveniences (`recall_latest`) stay on MCP and the Skill (see the ledger).
 
-**Skill (`extensions/claude-code-skills/agents-memory/`): the agent's driver for MCP.** The
+**Skill (`agents_memory/claude-code-skills/agents-memory/`): the agent's driver for MCP.** The
 Skill starts the real server over stdio and talks to it with the official `mcp` client
 (`MemorySession` in `memory_client.py`), so it exercises exactly what any MCP host does.
 Since 0.2.0 its subcommands and flags are generated from the verb registry
-(`extensions/memory/verbs.py`): one subcommand per MCP tool (the tool name with dashes) and
+(`agents_memory/memory/verbs.py`): one subcommand per MCP tool (the tool name with dashes) and
 one flag per schema argument, pinned by `test_memory_skill.py`. The old Skill verb names
 (`recall`, `recall-memories`, `start`, …) were kept as deprecated aliases in 0.2.x and
 removed in 0.3.0. Design notes: [`memory-skill-design.md`](memory-skill-design.md).
@@ -221,8 +221,8 @@ removed in 0.3.0. Design notes: [`memory-skill-design.md`](memory-skill-design.m
   replaced the 2026-09-29 real-user scenario gate (86/86 twice, residue 0; evidence:
   [`../changelogs/2026-09-29-real-user-acceptance.md`](../changelogs/2026-09-29-real-user-acceptance.md)).
   Operator recipe: [`../usage/acceptance.md`](../usage/acceptance.md).
-- Suites at audit time: `pytest -q extensions/claude-code-skills extensions/memory
-  extensions/auth` — 240 passed (199 before the audit, plus 41: this audit's 14 new tests and
+- Suites at audit time: `pytest -q agents_memory/claude-code-skills agents_memory/memory
+  agents_memory/auth` — 240 passed (199 before the audit, plus 41: this audit's 14 new tests and
   the corpus-ingest tests).
 - Skill selftest: `memory_client.py selftest` → **22/22 PASS** (live Postgres, two stdio
   sessions, zero residue verified by a direct scoped count).

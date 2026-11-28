@@ -23,10 +23,10 @@ members, or when you need to explain why a RAGFlow page answers "permission deni
 ## The rule: deny by default
 
 The gateway forwards only the RAGFlow routes listed in its route table,
-[`extensions/platform/gateway/policy.py`](../../extensions/platform/gateway/policy.py)
+[`agents_memory/platform/gateway/policy.py`](../../agents_memory/platform/gateway/policy.py)
 (`RULES`). Every other RAGFlow route returns 403 `ROUTE_NOT_ALLOWED` without calling
 RAGFlow. The dispatch code is in
-[`gateway/app.py`](../../extensions/platform/gateway/app.py).
+[`gateway/app.py`](../../agents_memory/platform/gateway/app.py).
 
 Why: on 2026-11-17 the gateway passed every RAGFlow API call through once a workspace
 session existed, using the deployment's single RAGFlow service key. The 2026-11-19 review
@@ -43,8 +43,10 @@ For every `/api/*` and `/v1/*` request, the gateway checks in this order:
 1. **Is the route allowed?** `classify(method, api_path_for(path))` finds the rule. A `deny`
    result answers 403 `ROUTE_NOT_ALLOWED` with no call to RAGFlow. These are always denied:
    `OPTIONS`, every `/v1/*` path, and every non-canonical path (`//`, a trailing `/`, `.` or
-   `..` segments, a backslash, NUL, or a `%` left after one decode). Paths are
-   case-sensitive, so `/Datasets/ID` matches no rule.
+   `..` segments, a backslash, a `%` left after one decode, a decoded `?`, `#` or `;`, or any
+   control character or space). Paths are case-sensitive, so `/Datasets/ID` matches no rule.
+   The upstream URL is built from the re-quoted path, so a decoded character cannot start a
+   new query upstream.
 2. **Public routes.** A `public` route (`GET /language`) is forwarded without
    `Authorization` and without a session.
 3. **Is there a session?** No workspace cookie: 401 `NO_SESSION`.

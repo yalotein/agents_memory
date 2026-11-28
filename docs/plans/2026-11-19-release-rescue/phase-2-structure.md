@@ -152,15 +152,18 @@ import inspect
 from extensions.custom_services.langchain_agent import app_routes_keys
 from extensions.memory.server import KeyResolver, KeyResolverProtocol
 
+
 @pytest.mark.parametrize("cls", [_AcceptAllResolver, _RejectAllResolver, KeyResolver])
 def test_resolver_doubles_conform_to_protocol(cls):
     assert isinstance(cls(None), KeyResolverProtocol)
+
 
 def test_one_membership_check():
     src = inspect.getsource(KeyResolver._assert_membership)
     assert "teams.assert_membership(" in src and "SELECT" not in src
     keys_src = Path(app_routes_keys.__file__).read_text()
     assert "_assert_team_membership" not in keys_src and "teams.assert_membership(" in keys_src
+
 
 # extensions/memory/test_server.py (no DB)
 def test_server_modules_stay_under_500_lines_and_order_is_unchanged():
@@ -228,12 +231,22 @@ from pathlib import Path
 from extensions.memory import repo as repo_module
 from extensions.memory.repo import MemoryRepo
 
+
 def test_repo_modules_stay_under_500_lines_and_keep_the_facade():
     for path in Path(repo_module.__file__).parent.glob("repo*.py"):
         assert len(path.read_text().splitlines()) <= 500, path.name
-    assert {"start_investigation", "recall", "redact_claim_content", "search_corpus",
-            "corpus_dataset_id", "record_memory", "forget_memory", "index_projection_stats"} <= set(dir(MemoryRepo))
+    assert {
+        "start_investigation",
+        "recall",
+        "redact_claim_content",
+        "search_corpus",
+        "corpus_dataset_id",
+        "record_memory",
+        "forget_memory",
+        "index_projection_stats",
+    } <= set(dir(MemoryRepo))
     assert MemoryRepo.VERB_MEMORY == "memory_recorded"
+
 
 def test_repo_engine_comes_from_db_create_engine():
     src = inspect.getsource(MemoryRepo.from_url)
@@ -310,11 +323,15 @@ def test_cli_is_a_package_of_bounded_modules():
     for path in pkg.glob("*.py"):
         assert len(path.read_text().splitlines()) <= 500, path.name
     from extensions.memory.cli import local
+
     src = inspect.getsource(local._local_store.__wrapped__)
     assert "_local_engine()" in src and "create_engine" not in src
 
+
 def test_module_main_prints_help():
-    r = subprocess.run([sys.executable, "-m", "extensions.memory.cli", "--help"], capture_output=True, text=True)
+    r = subprocess.run(
+        [sys.executable, "-m", "extensions.memory.cli", "--help"], capture_output=True, text=True
+    )
     assert r.returncode == 0 and r.stdout.startswith("usage: am")
 ```
 - [x] **Step 2: Run it to verify it fails.** `$PY -m pytest -p no:cacheprovider -q extensions/memory/test_cli.py -k "package_of_bounded or module_main"`. Expected: `AssertionError: assert 'cli.py' == '__init__.py'`, and `-m extensions.memory.cli` exits 0 today, so only the first test fails. Keep the second as the regression guard.
@@ -382,9 +399,16 @@ AGENTS_MEMORY_DSN= .venv/bin/am keys list --local --identity qa-p2-cli; echo $?
 # tests/test_rate_limit.py
 tracing = importlib.import_module("extensions.custom_services.langchain_agent.tracing")
 
+
 def test_hardening_modules_bounded_and_dead_code_gone():
     pkg = Path(rl.__file__).parent
-    for name in ("rate_limit.py", "rate_limit_buckets.py", "circuit_breaker.py", "tracing.py", "tracing_models.py"):
+    for name in (
+        "rate_limit.py",
+        "rate_limit_buckets.py",
+        "circuit_breaker.py",
+        "tracing.py",
+        "tracing_models.py",
+    ):
         assert len((pkg / name).read_text().splitlines()) <= 500, name
     assert not any(hasattr(rl, n) for n in ("rate_limit", "circuit_breaker", "main"))
     assert not any(hasattr(tracing, n) for n in ("traced", "span", "async_span", "main"))

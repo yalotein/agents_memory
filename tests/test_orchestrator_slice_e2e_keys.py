@@ -1,4 +1,6 @@
-"""Split from ``test_orchestrator_slice_e2e.py`` (500-line limit); shared helpers and fixtures in ``_orchestrator_slice_support``."""
+"""Split from ``test_orchestrator_slice_e2e.py`` (500-line limit); shared helpers and fixtures in
+``_orchestrator_slice_support``.
+"""
 
 from __future__ import annotations
 
@@ -17,15 +19,14 @@ pytestmark = pytest.mark.e2e
 client = _orchestrator_slice_support.client
 
 
-
 # --------------------------------------------------------------------------- #
 # Postgres-native sk_am_ auth over the REAL memory store (A1)                #
 # --------------------------------------------------------------------------- #
 
 import sqlalchemy as _sa
+from _repo_test_support import _OWNER_URL
 
-from extensions.auth.apikey import generate_key as _generate_key
-from extensions.memory._repo_test_support import _OWNER_URL
+from agents_memory.auth.apikey import generate_key as _generate_key
 
 
 @requires_db

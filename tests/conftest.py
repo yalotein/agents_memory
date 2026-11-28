@@ -13,30 +13,42 @@ import re
 from contextlib import contextmanager
 from types import SimpleNamespace
 
+import _repo_test_support as _support
 import httpx
 import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-from extensions.memory import _repo_test_support as _support
-from extensions.memory._dsn import APP_DSN_ENV
-from extensions.memory.db import create_engine
-from extensions.memory.ragflow_tenants import tenant_email
-from extensions.memory.token_vault import TokenVault
-from extensions.platform.gateway import app as gateway_app
-from extensions.platform.gateway.sessions import PgSessionStore
+from agents_memory.memory._dsn import APP_DSN_ENV
+from agents_memory.memory.db import create_engine
+from agents_memory.memory.ragflow_tenants import tenant_email
+from agents_memory.memory.token_vault import TokenVault
+from agents_memory.platform.gateway import app as gateway_app
+from agents_memory.platform.gateway.sessions import PgSessionStore
 
 ACCOUNT_ID = "u_a"
 CHAT_MARKER = f"[agents-memory-owner:{hashlib.sha256(ACCOUNT_ID.encode()).hexdigest()[:24]}]"
-SEARCH_MARKER = f"[agents-memory-search-owner:{hashlib.sha256(ACCOUNT_ID.encode()).hexdigest()[:24]}]"
-OWNED_SEARCH = {"id": "s-a", "description": f"{SEARCH_MARKER}\nmine", "search_config": {"kb_ids": ["ds-a"]}}
-OWNED_CHAT = {"id": "chat-a", "name": "c", "description": f"{CHAT_MARKER}\nmine", "dataset_ids": ["ds-a"]}
+SEARCH_MARKER = (
+    f"[agents-memory-search-owner:{hashlib.sha256(ACCOUNT_ID.encode()).hexdigest()[:24]}]"
+)
+OWNED_SEARCH = {
+    "id": "s-a",
+    "description": f"{SEARCH_MARKER}\nmine",
+    "search_config": {"kb_ids": ["ds-a"]},
+}
+OWNED_CHAT = {
+    "id": "chat-a",
+    "name": "c",
+    "description": f"{CHAT_MARKER}\nmine",
+    "dataset_ids": ["ds-a"],
+}
 VAULT = TokenVault({"k1": b"k" * 32}, "k1")
 KEYS = "k1:" + base64.b64encode(b"k" * 32).decode()
 _UPSERT = sa.text(
     "INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed, status)"
     " VALUES (:s, :e, :t, :st) ON CONFLICT (scope_id) DO UPDATE SET"
-    " token_sealed = EXCLUDED.token_sealed, status = EXCLUDED.status")
+    " token_sealed = EXCLUDED.token_sealed, status = EXCLUDED.status"
+)
 
 
 class _Body(httpx.AsyncByteStream):
@@ -49,12 +61,18 @@ class _Body(httpx.AsyncByteStream):
 
 
 def _json(payload) -> httpx.Response:
-    return httpx.Response(200, headers={"content-type": "application/json"}, stream=_Body(json.dumps(payload).encode()))
+    return httpx.Response(
+        200,
+        headers={"content-type": "application/json"},
+        stream=_Body(json.dumps(payload).encode()),
+    )
 
 
 @pytest.fixture(scope="session")
 def qa_engine():
-    if _support._APP_URL is None or _support._OWNER_URL is None:  # the reason text marks this as a DB-gated skip
+    if (
+        _support._APP_URL is None or _support._OWNER_URL is None
+    ):  # the reason text marks this as a DB-gated skip
         pytest.skip("requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)")
     # The owner: the platform directory is faked, so its fake workspaces have no membership rows for the
     # gateway's checked RLS context; the member check itself is test_rls_platform.py.
@@ -88,19 +106,38 @@ def fake_upstream(tmp_path, monkeypatch):
         route = (request.method, request.url.path)
         if route == ("GET", "/am/v1/me"):
             bearer = request.headers.get("authorization", "").partition(" ")[2]
-            return _json({"user_id": ACCOUNT_ID, "email": "a@example.test",
-                          "auth_method": "session" if bearer.startswith("ams_") else "key",
-                          "key_kind": None if bearer.startswith("ams_") else "personal",
-                          "pinned_workspace_id": "team_a" if bearer == "sk_am_pinned" else None})
+            return _json(
+                {
+                    "user_id": ACCOUNT_ID,
+                    "email": "a@example.test",
+                    "auth_method": "session" if bearer.startswith("ams_") else "key",
+                    "key_kind": None if bearer.startswith("ams_") else "personal",
+                    "pinned_workspace_id": "team_a" if bearer == "sk_am_pinned" else None,
+                }
+            )
         if route == ("GET", "/am/v1/workspaces"):
             return _json({"workspaces": directory})
-        if request.method == "GET" and re.fullmatch(r"/am/v1/workspaces/[^/]+/datasets", request.url.path):
-            ws = request.url.path.split("/")[4]  # the default dataset only, as the directory binds it
-            bound = [w["dataset_id"] for w in directory if w["workspace_id"] == ws and w["dataset_id"]]
-            return _json({"workspace_id": ws, "datasets": [{"dataset_id": d, "name": None, "is_default": True}
-                                                           for d in bound]})
+        if request.method == "GET" and re.fullmatch(
+            r"/am/v1/workspaces/[^/]+/datasets", request.url.path
+        ):
+            ws = request.url.path.split("/")[
+                4
+            ]  # the default dataset only, as the directory binds it
+            bound = [
+                w["dataset_id"] for w in directory if w["workspace_id"] == ws and w["dataset_id"]
+            ]
+            return _json(
+                {
+                    "workspace_id": ws,
+                    "datasets": [
+                        {"dataset_id": d, "name": None, "is_default": True} for d in bound
+                    ],
+                }
+            )
         if route == ("POST", "/am/v1/tools/list_documents"):
-            return _json({"workspace_id": json.loads(request.content)["workspace_id"], "dataset_id": "ds-a"})
+            return _json(
+                {"workspace_id": json.loads(request.content)["workspace_id"], "dataset_id": "ds-a"}
+            )
         if route == ("DELETE", "/am/v1/auth/session"):
             return httpx.Response(204)
         return _json({})
@@ -117,8 +154,16 @@ def fake_upstream(tmp_path, monkeypatch):
             return _json({"code": 0, "data": {"chats": [dict(OWNED_CHAT)], "total": 1}})
         if route == ("GET", "/api/v1/chats/chat-a"):
             return _json({"code": 0, "data": dict(OWNED_CHAT)})
-        if request.method == "GET" and request.url.path.removeprefix("/api/v1/searches/") in searches:
-            return _json({"code": 0, "data": dict(searches[request.url.path.removeprefix("/api/v1/searches/")])})
+        if (
+            request.method == "GET"
+            and request.url.path.removeprefix("/api/v1/searches/") in searches
+        ):
+            return _json(
+                {
+                    "code": 0,
+                    "data": dict(searches[request.url.path.removeprefix("/api/v1/searches/")]),
+                }
+            )
         return _json({"code": 0, "data": {}})
 
     def upstream(request: httpx.Request) -> httpx.Response:
@@ -131,7 +176,10 @@ def fake_upstream(tmp_path, monkeypatch):
         lambda **kwargs: original_client(transport=httpx.MockTransport(upstream), **kwargs),
     )
     return SimpleNamespace(
-        platform_calls=platform_calls, ragflow_calls=ragflow_calls, directory=directory, searches=searches,
+        platform_calls=platform_calls,
+        ragflow_calls=ragflow_calls,
+        directory=directory,
+        searches=searches,
         overrides=overrides,
     )
 
@@ -164,13 +212,19 @@ def make_gateway(fake_upstream, qa_engine):
                 store=store,
                 state=client.app.state,
                 run=lambda coro: client.portal.call(lambda: coro),
-                put_session=lambda bearer=PERSONAL_KEY, body=None: _put_session(client, bearer, body),
-                enter=lambda workspace_id="team_a": _put_session(client, body={"workspace_id": workspace_id}),
+                put_session=lambda bearer=PERSONAL_KEY, body=None: _put_session(
+                    client, bearer, body
+                ),
+                enter=lambda workspace_id="team_a": _put_session(
+                    client, body={"workspace_id": workspace_id}
+                ),
                 bearer=PERSONAL_KEY,
                 entry_response=None,
                 cookie_value=None,
             )
-            g.on = lambda path, fn: fake_upstream.overrides.__setitem__(path, lambda request: fn(g, request))
+            g.on = lambda path, fn: fake_upstream.overrides.__setitem__(
+                path, lambda request: fn(g, request)
+            )
             yield g
 
     return build
@@ -199,13 +253,25 @@ def tenant_rows(qa_engine):  # qa_engine: skips without a QA DSN
     def seed(scope: str, status: str, token: str | None = None) -> None:
         seeded.append(scope)
         with owner.begin() as conn:
-            conn.execute(_UPSERT, {"s": scope, "e": tenant_email(scope, b"gateway-test"), "st": status,
-                                   "t": VAULT.seal(scope, token) if token else None})
+            conn.execute(
+                _UPSERT,
+                {
+                    "s": scope,
+                    "e": tenant_email(scope, b"gateway-test"),
+                    "st": status,
+                    "t": VAULT.seal(scope, token) if token else None,
+                },
+            )
 
     yield seed
     with owner.begin() as conn:  # park the rows (`pending`, no token), as before
-        conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET status = 'pending', token_sealed = NULL"
-                             " WHERE scope_id = ANY(:s)"), {"s": seeded})
+        conn.execute(
+            sa.text(
+                "UPDATE agents_memory.ragflow_tenants SET status = 'pending', token_sealed = NULL"
+                " WHERE scope_id = ANY(:s)"
+            ),
+            {"s": seeded},
+        )
     owner.dispose()
 
 

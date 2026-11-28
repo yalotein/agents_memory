@@ -32,7 +32,10 @@ def _tiny_pdf() -> bytes:
     objs = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        (
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font "
+            b"<< /F1 5 0 R >> >> >>"
+        ),
         b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream),
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]
@@ -43,7 +46,10 @@ def _tiny_pdf() -> bytes:
     xref = len(out)
     out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
     out += b"".join(b"%010d 00000 n \n" % o for o in offs)
-    return out + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return out + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objs) + 1,
+        xref,
+    )
 
 
 def main() -> int:
@@ -54,7 +60,8 @@ def main() -> int:
         os.environ.get("DOCMIND_ACCESS_KEY_ID", ""),
         os.environ.get("DOCMIND_ACCESS_KEY_SECRET", ""),
         os.environ.get("DOCMIND_ENDPOINT", ""),
-        llm_enhancement=os.environ.get("DOCMIND_LLM_ENHANCEMENT", "0").strip().lower() in {"1", "true", "yes", "on"},
+        llm_enhancement=os.environ.get("DOCMIND_LLM_ENHANCEMENT", "0").strip().lower()
+        in {"1", "true", "yes", "on"},
     )
     try:
         with tempfile.TemporaryDirectory() as d:

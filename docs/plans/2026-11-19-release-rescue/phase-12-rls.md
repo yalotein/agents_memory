@@ -139,62 +139,135 @@ scripts/acceptance/run.sh --fleet up --require all                         # 10/
 MIGRATION = Path(__file__).parent / "migrations" / "0018_rls_prepare.sql"
 DOWN = Path(__file__).parent / "migrations" / "rollback" / "0018_rls_prepare.down.sql"
 
+
 def test_definer_functions_are_narrow(migrate_conn):
-    rows = migrate_conn.execute(sa.text("""SELECT p.proname, p.prosecdef, pg_get_userbyid(p.proowner) AS owner, p.proconfig,
+    rows = migrate_conn.execute(
+        sa.text("""SELECT p.proname, p.prosecdef, pg_get_userbyid(p.proowner) AS owner, p.proconfig,
         has_function_privilege('am_app', p.oid, 'EXECUTE') AS app, has_function_privilege('public', p.oid, 'EXECUTE') AS pub
         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-        WHERE n.nspname = 'agents_memory' AND p.proname IN ('am_key_lookup', 'am_is_member')""")).all()
+        WHERE n.nspname = 'agents_memory' AND p.proname IN ('am_key_lookup', 'am_is_member')""")
+    ).all()
     assert {r.proname for r in rows} == {"am_key_lookup", "am_is_member"}
-    assert all(r.prosecdef and r.owner == "am_migrate" and r.proconfig == ["search_path=pg_catalog, pg_temp"]
-               and r.app and not r.pub for r in rows)
+    assert all(
+        r.prosecdef
+        and r.owner == "am_migrate"
+        and r.proconfig == ["search_path=pg_catalog, pg_temp"]
+        and r.app
+        and not r.pub
+        for r in rows
+    )
+
 
 def test_set_context_checks_only_under_rls(migrate_conn):
     team = f"team_{uuid.uuid4().hex}"
     migrate_conn.execute(sa.text("SET LOCAL ROLE am_app"))
-    migrate_conn.execute(sa.text("SELECT agents_memory.am_set_context(:t, 'u1')"), {"t": team})   # RLS off: inert
-    migrate_conn.execute(sa.text("RESET ROLE; ALTER TABLE agents_memory.memories ENABLE ROW LEVEL SECURITY; SET LOCAL ROLE am_app"))
+    migrate_conn.execute(
+        sa.text("SELECT agents_memory.am_set_context(:t, 'u1')"), {"t": team}
+    )  # RLS off: inert
+    migrate_conn.execute(
+        sa.text(
+            "RESET ROLE; ALTER TABLE agents_memory.memories ENABLE ROW LEVEL SECURITY; SET LOCAL ROLE am_app"
+        )
+    )
     for tenant, ok in [(team, False), ("u2", False), ("u1", True), (None, True)]:
         with migrate_conn.begin_nested() as sp:
-            call = lambda: migrate_conn.execute(sa.text("SELECT agents_memory.am_set_context(:t, 'u1')"), {"t": tenant})
-            if ok: call()
+            call = lambda: migrate_conn.execute(
+                sa.text("SELECT agents_memory.am_set_context(:t, 'u1')"), {"t": tenant}
+            )
+            if ok:
+                call()
             else:
-                with pytest.raises(sa.exc.DBAPIError, match="no memory scope") as e: call()
+                with pytest.raises(sa.exc.DBAPIError, match="no memory scope") as e:
+                    call()
                 assert e.value.orig.sqlstate == "42501"
             sp.rollback()
 
+
 def test_column_grants(migrate_conn):
-    priv = lambda t, c: migrate_conn.execute(sa.text(
-        "SELECT has_column_privilege('am_app', :t, :c, 'UPDATE')"), {"t": f"agents_memory.{t}", "c": c}).scalar()
-    assert not priv("team_invites", "tenant") and not priv("api_keys", "tenant") and not priv("memberships", "tenant")
-    assert priv("team_invites", "status") and priv("api_keys", "revoked_reason") and priv("memberships", "role")
+    priv = lambda t, c: migrate_conn.execute(
+        sa.text("SELECT has_column_privilege('am_app', :t, :c, 'UPDATE')"),
+        {"t": f"agents_memory.{t}", "c": c},
+    ).scalar()
+    assert (
+        not priv("team_invites", "tenant")
+        and not priv("api_keys", "tenant")
+        and not priv("memberships", "tenant")
+    )
+    assert (
+        priv("team_invites", "status")
+        and priv("api_keys", "revoked_reason")
+        and priv("memberships", "role")
+    )
+
 
 def test_every_non_exempt_table_has_an_am_app_policy_and_none_is_enabled(migrate_conn):
-    tables = set(migrate_conn.execute(sa.text("SELECT tablename FROM pg_tables WHERE schemaname='agents_memory'")).scalars())
-    covered = set(migrate_conn.execute(sa.text(
-        "SELECT tablename FROM pg_policies WHERE schemaname='agents_memory' AND 'am_app' = ANY(roles)")).scalars())
+    tables = set(
+        migrate_conn.execute(
+            sa.text("SELECT tablename FROM pg_tables WHERE schemaname='agents_memory'")
+        ).scalars()
+    )
+    covered = set(
+        migrate_conn.execute(
+            sa.text(
+                "SELECT tablename FROM pg_policies WHERE schemaname='agents_memory' AND 'am_app' = ANY(roles)"
+            )
+        ).scalars()
+    )
     assert tables - RLS_EXEMPT_TABLES <= covered
-    assert {"scope_datasets", "ragflow_tenants", "ragflow_migration_items", "claim_content"} <= covered
-    assert migrate_conn.execute(sa.text("""SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-        WHERE n.nspname='agents_memory' AND c.relrowsecurity""")).scalar() == 0
+    assert {
+        "scope_datasets",
+        "ragflow_tenants",
+        "ragflow_migration_items",
+        "claim_content",
+    } <= covered
+    assert (
+        migrate_conn.execute(
+            sa.text("""SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname='agents_memory' AND c.relrowsecurity""")
+        ).scalar()
+        == 0
+    )
 
-def test_backfill_sets_claim_content_tenant(migrate_conn): ...       # NULL-tenant content referenced by a memory of "u_a" -> re-exec MIGRATION -> tenant == "u_a"
-def test_shared_content_aborts_backfill(migrate_conn): ...           # one content_id referenced by tenants u_a and u_b -> re-exec raises
-def test_shared_scope_trigger_uses_am_is_member(migrate_conn): ...   # prosrc contains 'am_is_member'; am_app mint for a non-member team -> 'shared-scope key rejected'
-def test_reapply_is_noop(migrate_conn): ...                          # exec MIGRATION twice, no error
+
+def test_backfill_sets_claim_content_tenant(
+    migrate_conn,
+): ...  # NULL-tenant content referenced by a memory of "u_a" -> re-exec MIGRATION -> tenant == "u_a"
+def test_shared_content_aborts_backfill(
+    migrate_conn,
+): ...  # one content_id referenced by tenants u_a and u_b -> re-exec raises
+def test_shared_scope_trigger_uses_am_is_member(
+    migrate_conn,
+): ...  # prosrc contains 'am_is_member'; am_app mint for a non-member team -> 'shared-scope key rejected'
+def test_reapply_is_noop(migrate_conn): ...  # exec MIGRATION twice, no error
 def test_rollback_then_reapply(migrate_conn):
     # if a 0019_rls_enable.sql row exists, exec rollback/0019_rls_enable.down.sql first (all inside this rolled-back transaction)
     migrate_conn.exec_driver_sql(DOWN.read_text())
-    assert migrate_conn.execute(sa.text("SELECT to_regprocedure('agents_memory.am_key_lookup(text)')")).scalar() is None
-    assert migrate_conn.execute(sa.text("SELECT has_column_privilege('am_app','agents_memory.api_keys','tenant','UPDATE')")).scalar()
+    assert (
+        migrate_conn.execute(
+            sa.text("SELECT to_regprocedure('agents_memory.am_key_lookup(text)')")
+        ).scalar()
+        is None
+    )
+    assert migrate_conn.execute(
+        sa.text("SELECT has_column_privilege('am_app','agents_memory.api_keys','tenant','UPDATE')")
+    ).scalar()
     migrate_conn.exec_driver_sql(MIGRATION.read_text())
+
 
 # tests/test_migrate_packaging.py (append)
 def test_select_pending_stops_at_target():
     names = ["0017_workspace_datasets.sql", "0018_rls_prepare.sql", "0019_rls_enable.sql"]
-    assert select_pending(names, {"0017_workspace_datasets.sql"}, "0018_rls_prepare.sql") == ["0018_rls_prepare.sql"]
+    assert select_pending(names, {"0017_workspace_datasets.sql"}, "0018_rls_prepare.sql") == [
+        "0018_rls_prepare.sql"
+    ]
     assert select_pending(names, set(), None) == names
-    with pytest.raises(ValueError, match="unknown migration: 9999.sql"): select_pending(names, set(), "9999.sql")
-def test_every_migration_from_0011_ships_a_rollback(built_wheel): ...  # rollback/<stem>.down.sql exists for every NNNN >= 0011
+    with pytest.raises(ValueError, match="unknown migration: 9999.sql"):
+        select_pending(names, set(), "9999.sql")
+
+
+def test_every_migration_from_0011_ships_a_rollback(
+    built_wheel,
+): ...  # rollback/<stem>.down.sql exists for every NNNN >= 0011
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_migration_0017.py tests/test_migrate_packaging.py`. Expected: `FileNotFoundError: ... 0018_rls_prepare.sql`, `ImportError: cannot import name 'select_pending'`, and the rollback-presence test naming `0018_rls_prepare.down.sql`.
 - [x] **Step 3: Implement.** Write the two SQL files as listed. `select_pending` keeps discovery order, drops applied names and slices up to and including `to`; `apply_migrations` applies that slice in its existing single transaction; `main` maps `ValueError` to exit 2. Add the provisioning grant and move the three test UPDATEs to owner connections.
@@ -250,47 +323,78 @@ def set_rls_tables(conn: sa.Connection, *, enabled: bool) -> list[str]   # ENABL
 ```python
 # extensions/memory/test_rls_context.py
 @pytest.fixture
-def app_engine_single():   # one pooled backend, so a leaked GUC would be visible
-    eng = sa.create_engine(_support._APP_URL, pool_size=1, max_overflow=0); yield eng; eng.dispose()
+def app_engine_single():  # one pooled backend, so a leaked GUC would be visible
+    eng = sa.create_engine(_support._APP_URL, pool_size=1, max_overflow=0)
+    yield eng
+    eng.dispose()
+
 
 def test_context_is_transaction_local(app_engine_single):
     with rls.connect(app_engine_single, tenant="t_a", user="t_a") as c:
-        assert tuple(c.execute(sa.text("SELECT agents_memory.am_tenant(), agents_memory.am_user()")).one()) == ("t_a", "t_a")
+        assert tuple(
+            c.execute(sa.text("SELECT agents_memory.am_tenant(), agents_memory.am_user()")).one()
+        ) == ("t_a", "t_a")
     with app_engine_single.connect() as c:
         assert c.execute(sa.text("SELECT agents_memory.am_tenant()")).scalar() is None
+
 
 def test_context_cleared_after_commit(app_engine_single):
     with rls.connect(app_engine_single, tenant="t_a", user="t_a") as c:
         c.commit()
         assert c.execute(sa.text("SELECT agents_memory.am_tenant()")).scalar() is None
 
+
 def test_context_restore_does_not_mask_errors(rls_conn):
     with pytest.raises(sa.exc.ProgrammingError, match="row-level security"):
         with rls.context(rls_conn, tenant="t_x", user="t_x"):
             with rls_conn.begin_nested():
-                rls_conn.execute(sa.text("INSERT INTO agents_memory.teams (tenant, display_name, created_by) VALUES ('team_other', 'x', 't_x')"))
+                rls_conn.execute(
+                    sa.text(
+                        "INSERT INTO agents_memory.teams (tenant, display_name, created_by) VALUES ('team_other', 'x', 't_x')"
+                    )
+                )
+
 
 def test_repo_round_trip_and_claim_content_tenant(rls_conn):
-    repo = MemoryRepo.bound(rls_conn); u = f"u_{uuid.uuid4().hex[:8]}"
+    repo = MemoryRepo.bound(rls_conn)
+    u = f"u_{uuid.uuid4().hex[:8]}"
     s = Scope(tenant=u, user_id=u, namespace="default", thread_id="th")
     mid = repo.record_memory(s, "rls note")["memory_id"]
     assert [m["content"] for m in repo.recall_memories(s)] == ["rls note"]
     o = f"u_{uuid.uuid4().hex[:8]}"
-    assert repo.recall_memories(Scope(tenant=o, user_id=o, namespace="default", thread_id="th")) == []
+    assert (
+        repo.recall_memories(Scope(tenant=o, user_id=o, namespace="default", thread_id="th")) == []
+    )
     with as_owner(rls_conn):
-        assert rls_conn.execute(sa.text("""SELECT c.tenant FROM agents_memory.claim_content c
-            JOIN agents_memory.memories m ON m.content_id = c.id WHERE m.id = :i"""), {"i": mid}).scalar() == u
+        assert (
+            rls_conn.execute(
+                sa.text("""SELECT c.tenant FROM agents_memory.claim_content c
+            JOIN agents_memory.memories m ON m.content_id = c.id WHERE m.id = :i"""),
+                {"i": mid},
+            ).scalar()
+            == u
+        )
 
-def test_key_resolver_works_before_tenant_known(rls_conn): ...    # mint a personal key under rls.context(u, u); KeyResolver(repo).resolve(key) == Identity(u, u)
-def test_removed_member_team_key_not_found(rls_conn): ...         # as_owner: team, membership, team key, then DELETE the membership row (no revoke); resolve -> MemoryError NOT_FOUND
+
+def test_key_resolver_works_before_tenant_known(
+    rls_conn,
+): ...  # mint a personal key under rls.context(u, u); KeyResolver(repo).resolve(key) == Identity(u, u)
+def test_removed_member_team_key_not_found(
+    rls_conn,
+): ...  # as_owner: team, membership, team key, then DELETE the membership row (no revoke); resolve -> MemoryError NOT_FOUND
 def test_set_context_maps_42501_to_not_found(rls_conn):
     with pytest.raises(MemoryError) as e:
         rls.set_context(rls_conn, tenant="team_" + uuid.uuid4().hex, user="u_x")
     assert e.value.code == MemoryErrorCode.NOT_FOUND
+
+
 def test_repo_openers_require_context():
     for name in ("_begin", "_connect"):
         params = inspect.signature(getattr(MemoryRepo, name)).parameters
-        assert params["tenant"].default is inspect.Parameter.empty and params["user"].default is inspect.Parameter.empty
+        assert (
+            params["tenant"].default is inspect.Parameter.empty
+            and params["user"].default is inspect.Parameter.empty
+        )
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_rls_context.py`. Expected: `AttributeError: module 'extensions.memory.rls' has no attribute 'connect'`, then (after the helper exists) `KeyError: 'tenant'` from the signature test and `new row violates row-level security policy` from the round trip.
 - [x] **Step 3: Implement** as listed. `git grep -nE "\._(begin|connect)\(\)" -- extensions scripts` must print nothing afterwards.
@@ -321,32 +425,71 @@ def test_repo_openers_require_context():
 def test_create_team_and_owner_membership_under_rls(rls_conn):
     team = teams.create_team(rls_conn, display_name="RLS Team", created_by="u_o")["tenant"]
     with rls.context(rls_conn, tenant=team, user="u_o"):
-        assert rls_conn.execute(sa.text("SELECT role FROM agents_memory.memberships WHERE tenant=:t AND user_id='u_o'"), {"t": team}).scalar() == "owner"
+        assert (
+            rls_conn.execute(
+                sa.text(
+                    "SELECT role FROM agents_memory.memberships WHERE tenant=:t AND user_id='u_o'"
+                ),
+                {"t": team},
+            ).scalar()
+            == "owner"
+        )
+
 
 def test_accept_invite_under_user_only_context(rls_conn):
-    team, inv = _seed_team_with_invite(rls_conn, owner="u_o", invitee="u_b")       # via as_owner
+    team, inv = _seed_team_with_invite(rls_conn, owner="u_o", invitee="u_b")  # via as_owner
     with rls.context(rls_conn, tenant="u_b", user="u_b"):
         rows = team_invites.list_invites_for_user(rls_conn, user_id="u_b")
         assert [(r["team_id"], r["team_name"]) for r in rows] == [(team, "Invite Team")]
         team_invites.respond_invite(rls_conn, invite_id=inv, responder_sub="u_b", accept=True)
     with as_owner(rls_conn):
-        assert rls_conn.execute(sa.text("SELECT count(*) FROM agents_memory.membership_events WHERE tenant=:t AND user_id='u_b'"), {"t": team}).scalar() == 1
+        assert (
+            rls_conn.execute(
+                sa.text(
+                    "SELECT count(*) FROM agents_memory.membership_events WHERE tenant=:t AND user_id='u_b'"
+                ),
+                {"t": team},
+            ).scalar()
+            == 1
+        )
+
 
 def test_invitee_cannot_rewrite_invite_tenant(rls_conn):
     team, inv = _seed_team_with_invite(rls_conn, owner="u_o", invitee="u_b")
     other = teams.create_team(rls_conn, display_name="Other", created_by="u_x")["tenant"]
-    with rls.context(rls_conn, tenant="u_b", user="u_b"), pytest.raises(sa.exc.ProgrammingError, match="permission denied"):
+    with (
+        rls.context(rls_conn, tenant="u_b", user="u_b"),
+        pytest.raises(sa.exc.ProgrammingError, match="permission denied"),
+    ):
         with rls_conn.begin_nested():
-            rls_conn.execute(sa.text("UPDATE agents_memory.team_invites SET tenant=:o WHERE id=:i"), {"o": other, "i": inv})
+            rls_conn.execute(
+                sa.text("UPDATE agents_memory.team_invites SET tenant=:o WHERE id=:i"),
+                {"o": other, "i": inv},
+            )
 
-def test_retention_run_under_rls_touches_only_its_team(rls_conn): ...  # owner actor, dry_run=False: memories == 1 for T, the other team's expired memory survives
-def test_retention_non_member_actor_not_found(rls_conn): ...           # actor "u_x" -> MemoryError NOT_FOUND
-def test_leave_transfer_archive_under_team_context(rls_conn): ...      # leave_team keys_revoked == 1; transfer_ownership owner flips; archive revokes team keys
-def test_annotations_and_prompts_under_rls(rls_conn): ...              # create/list/delete under personal context; list under a foreign context == []
-def test_key_mint_and_revoke_under_rls(rls_conn): ...                  # keymint.mint_key personal + pinned team key for a member; revoke_key sets revoked_reason 'user'
-def test_dataset_lifecycle_under_rls(rls_conn): ...                    # workspace_datasets create/rename with the recording fake; scope_datasets row visible only under its workspace
-def test_ragflow_tenant_status_scoped(rls_conn): ...                   # an active ragflow_tenants row for T is readable under (T, member) and invisible under (B, B)
-def test_idempotent_replay_under_rls(rls_conn): ...                    # same Idempotency-Key + body -> same id; another tenant reusing the key is not CONFLICT
+
+def test_retention_run_under_rls_touches_only_its_team(
+    rls_conn,
+): ...  # owner actor, dry_run=False: memories == 1 for T, the other team's expired memory survives
+def test_retention_non_member_actor_not_found(rls_conn): ...  # actor "u_x" -> MemoryError NOT_FOUND
+def test_leave_transfer_archive_under_team_context(
+    rls_conn,
+): ...  # leave_team keys_revoked == 1; transfer_ownership owner flips; archive revokes team keys
+def test_annotations_and_prompts_under_rls(
+    rls_conn,
+): ...  # create/list/delete under personal context; list under a foreign context == []
+def test_key_mint_and_revoke_under_rls(
+    rls_conn,
+): ...  # keymint.mint_key personal + pinned team key for a member; revoke_key sets revoked_reason 'user'
+def test_dataset_lifecycle_under_rls(
+    rls_conn,
+): ...  # workspace_datasets create/rename with the recording fake; scope_datasets row visible only under its workspace
+def test_ragflow_tenant_status_scoped(
+    rls_conn,
+): ...  # an active ragflow_tenants row for T is readable under (T, member) and invisible under (B, B)
+def test_idempotent_replay_under_rls(
+    rls_conn,
+): ...  # same Idempotency-Key + body -> same id; another tenant reusing the key is not CONFLICT
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_rls_paths.py`. Expected: `new row violates row-level security policy for table "teams"` on create, the same for `memberships` on accept, and `memories == 0` with an empty context in the retention test.
 - [x] **Step 3: Implement** the edits listed under Files.
@@ -378,46 +521,93 @@ def test_idempotent_replay_under_rls(rls_conn): ...                    # same Id
 # tests/test_rls_call_sites.py (no DB)
 OPENERS = re.compile(r"(\w*eng\w*(\(\))?|engine_factory\(\)|\bbind)\.(connect|begin)\(")
 ALLOW = {  # owner DSN (P12-5), the exempt gateway_sessions table, or the helpers themselves
-    "extensions/memory/rls.py", "extensions/memory/repo_base.py", "extensions/memory/migrate.py",
-    "extensions/memory/retention_job.py", "extensions/memory/move_projections.py",
-    "extensions/memory/ragflow_tenants_cli.py", "extensions/memory/ragflow_migrate.py",
+    "extensions/memory/rls.py",
+    "extensions/memory/repo_base.py",
+    "extensions/memory/migrate.py",
+    "extensions/memory/retention_job.py",
+    "extensions/memory/move_projections.py",
+    "extensions/memory/ragflow_tenants_cli.py",
+    "extensions/memory/ragflow_migrate.py",
     "extensions/memory/ragflow_migrate_chats.py",
     "extensions/custom_services/langchain_agent/gateway/sessions.py",
 }
+
+
 def _src_files():
     for p in Path("extensions").rglob("*.py"):
-        if p.name.startswith("test_") or p.name == "conftest.py" or p.name.endswith("_test_support.py") or p.name == "_ragflow_test_fake.py":
-            continue   # no "ragflow" substring filter: ragflow_*.py modules are scanned
+        if (
+            p.name.startswith("test_")
+            or p.name == "conftest.py"
+            or p.name.endswith("_test_support.py")
+            or p.name == "_ragflow_test_fake.py"
+        ):
+            continue  # no "ragflow" substring filter: ragflow_*.py modules are scanned
         yield p.as_posix(), p.read_text().splitlines()
 
+
 def test_no_raw_connections_outside_rls():
-    hits = [f"{s}:{i}" for s, lines in _src_files() if s not in ALLOW
-            for i, line in enumerate(lines, 1) if OPENERS.search(line)]
+    hits = [
+        f"{s}:{i}"
+        for s, lines in _src_files()
+        if s not in ALLOW
+        for i, line in enumerate(lines, 1)
+        if OPENERS.search(line)
+    ]
     assert hits == []
+
 
 def test_unchecked_context_and_raw_guc_are_confined():
     files = dict(_src_files())
     assert {s for s, ls in files.items() if any("_unchecked_context(" in l for l in ls)} <= {
-        "extensions/memory/rls.py", "extensions/memory/teams.py", "extensions/memory/team_invites.py"}
-    assert [s for s, ls in files.items() if s != "extensions/memory/rls.py"
-            and any(re.search(r"set_config\('am\.(tenant|user)'", l) for l in ls)] == []
+        "extensions/memory/rls.py",
+        "extensions/memory/teams.py",
+        "extensions/memory/team_invites.py",
+    }
+    assert [
+        s
+        for s, ls in files.items()
+        if s != "extensions/memory/rls.py"
+        and any(re.search(r"set_config\('am\.(tenant|user)'", l) for l in ls)
+    ] == []
+
 
 # tests/test_rls_platform.py (real QA Postgres; RLS switched on for the module, committed seeds via the owner engine)
 @pytest.fixture(scope="module")
-def rls_on(owner_engine):   # before 0019 it switches RLS on for the module; after 0019 it changes nothing
+def rls_on(
+    owner_engine,
+):  # before 0019 it switches RLS on for the module; after 0019 it changes nothing
     with owner_engine.begin() as c:
-        already = c.execute(sa.text("SELECT relrowsecurity FROM pg_class WHERE oid = 'agents_memory.memories'::regclass")).scalar()
-        if not already: set_rls_tables(c, enabled=True)
+        already = c.execute(
+            sa.text(
+                "SELECT relrowsecurity FROM pg_class WHERE oid = 'agents_memory.memories'::regclass"
+            )
+        ).scalar()
+        if not already:
+            set_rls_tables(c, enabled=True)
     yield
     if not already:
-        with owner_engine.begin() as c: set_rls_tables(c, enabled=False)
+        with owner_engine.begin() as c:
+            set_rls_tables(c, enabled=False)
 
-def test_personal_remember_and_recall(rls_on, platform_client, key_a): ...       # remember 200; recall_memory returns it; key_b on the same thread -> []
-def test_owner_team_routes(rls_on, platform_client, key_a, team_t): ...          # GET members 200, PUT retention 200, POST invites 201, GET datasets 200 with the default row
-def test_non_member_path_team_404(rls_on, platform_client, key_b, team_t): ...   # GET /am/v1/teams/{T}/members -> 404 WORKSPACE_NOT_AVAILABLE (app check first)
-def test_removed_member_pinned_key_404(rls_on, platform_client, key_c_pinned, team_t): ...  # owner deletes C's membership row directly; /am/v1/agent/messages -> 404 WORKSPACE_NOT_AVAILABLE; /am/v1/mcp tools/call -> WORKSPACE_NOT_AVAILABLE
-def test_cli_teams_list_local_uses_owner(rls_on, two_teams): ...                 # `am --profile local --json teams list` lists both seeded teams
-def test_gateway_tenant_read_refuses_non_member(rls_on, team_t): ...             # tenant_tokens read for (T, member) returns the status; for (T, "u_x") raises NOT_FOUND
+
+def test_personal_remember_and_recall(
+    rls_on, platform_client, key_a
+): ...  # remember 200; recall_memory returns it; key_b on the same thread -> []
+def test_owner_team_routes(
+    rls_on, platform_client, key_a, team_t
+): ...  # GET members 200, PUT retention 200, POST invites 201, GET datasets 200 with the default row
+def test_non_member_path_team_404(
+    rls_on, platform_client, key_b, team_t
+): ...  # GET /am/v1/teams/{T}/members -> 404 WORKSPACE_NOT_AVAILABLE (app check first)
+def test_removed_member_pinned_key_404(
+    rls_on, platform_client, key_c_pinned, team_t
+): ...  # owner deletes C's membership row directly; /am/v1/agent/messages -> 404 WORKSPACE_NOT_AVAILABLE; /am/v1/mcp tools/call -> WORKSPACE_NOT_AVAILABLE
+def test_cli_teams_list_local_uses_owner(
+    rls_on, two_teams
+): ...  # `am --profile local --json teams list` lists both seeded teams
+def test_gateway_tenant_read_refuses_non_member(
+    rls_on, team_t
+): ...  # tenant_tokens read for (T, member) returns the status; for (T, "u_x") raises NOT_FOUND
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_rls_call_sites.py tests/test_rls_platform.py`. Expected: the scan lists the hits in `app_routes_*.py`, `auth/live_principal.py`, `gateway/tenant_tokens.py` and `cli/local.py`; the platform tests get 500 `INTERNAL_ERROR` or empty lists under `rls_on`.
 - [x] **Step 3: Implement** the mechanical replacement listed under Files.
@@ -442,7 +632,14 @@ def test_gateway_tenant_read_refuses_non_member(rls_on, team_t): ...            
 - [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_retention_job.py (append)
-MAINT = ["retention_job", "move_projections", "ragflow_tenants_cli", "ragflow_migrate", "ragflow_migrate_chats"]
+MAINT = [
+    "retention_job",
+    "move_projections",
+    "ragflow_tenants_cli",
+    "ragflow_migrate",
+    "ragflow_migrate_chats",
+]
+
 
 @requires_db
 @pytest.mark.parametrize("name", MAINT)
@@ -454,20 +651,31 @@ def test_maintenance_engine_is_the_owner(name):
     finally:
         eng.dispose()
 
+
 def test_enforce_all_over_app_role_fails_closed(rls_conn):
-    _seed_policy_team(rls_conn, days=30)                          # via as_owner
+    _seed_policy_team(rls_conn, days=30)  # via as_owner
     assert enforce_all(rls_conn, None, actor="ops-retention")["teams"] == []
 
-def test_enforce_all_over_owner_covers_policy_teams(owner_conn_with_rls):   # owner transaction with RLS enabled inside it
-    a = _seed_policy_team(owner_conn_with_rls, days=30); b = _seed_policy_team(owner_conn_with_rls, days=30)
-    assert {a, b} <= {s["team"] for s in enforce_all(owner_conn_with_rls, None, actor="ops-retention")["teams"]}
+
+def test_enforce_all_over_owner_covers_policy_teams(
+    owner_conn_with_rls,
+):  # owner transaction with RLS enabled inside it
+    a = _seed_policy_team(owner_conn_with_rls, days=30)
+    b = _seed_policy_team(owner_conn_with_rls, days=30)
+    assert {a, b} <= {
+        s["team"] for s in enforce_all(owner_conn_with_rls, None, actor="ops-retention")["teams"]
+    }
+
 
 # tests/test_compose_env.py (append)
 def test_maintenance_services_use_the_owner_dsn():
     svc = yaml.safe_load(Path("docker-compose.platform.yml").read_text())["services"]
     for name in ("retention", "ragflow-tenants"):
         env = svc[name]["environment"]
-        assert env["AGENTS_MEMORY_MIGRATE_DSN"].startswith("postgresql://am_migrate:") and "AGENTS_MEMORY_DSN" not in env
+        assert (
+            env["AGENTS_MEMORY_MIGRATE_DSN"].startswith("postgresql://am_migrate:")
+            and "AGENTS_MEMORY_DSN" not in env
+        )
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_retention_job.py tests/test_compose_env.py -k "owner or fails_closed or maintenance"`. Expected: `AssertionError: 'am_app' == 'am_migrate'` (or `AttributeError: _engine`) per module, and `KeyError: 'AGENTS_MEMORY_MIGRATE_DSN'` for both services.
 - [x] **Step 3: Implement** the swap listed under Files. `owner_conn_with_rls` is a local fixture: an `owner_engine` transaction, `set_rls_tables(conn, enabled=True)`, rolled back.
@@ -499,16 +707,33 @@ def test_server_seed_helpers_work_under_rls(rls_conn):
     _server_support._seed_membership(rls_conn, team, "u_o", role="owner")
     key = _server_support._seed_team_key(rls_conn, team, "u_o")
     with rls.context(rls_conn, tenant=team, user="u_o"):
-        assert rls_conn.execute(sa.text("SELECT count(*) FROM agents_memory.api_keys WHERE tenant=:t"), {"t": team}).scalar() == 1
+        assert (
+            rls_conn.execute(
+                sa.text("SELECT count(*) FROM agents_memory.api_keys WHERE tenant=:t"), {"t": team}
+            ).scalar()
+            == 1
+        )
     assert key.startswith("sk_am_")
+
 
 def test_repo_seed_helpers_work_under_rls(rls_conn):
     u = f"u_{uuid.uuid4().hex[:8]}"
-    mid = _repo_support._insert_memory_at(rls_conn, Scope(tenant=u, user_id=u, namespace="default", thread_id="th"), "x", days_ago=3)
+    mid = _repo_support._insert_memory_at(
+        rls_conn, Scope(tenant=u, user_id=u, namespace="default", thread_id="th"), "x", days_ago=3
+    )
     with rls.context(rls_conn, tenant=u, user=u):
-        assert rls_conn.execute(sa.text("SELECT count(*) FROM agents_memory.memories WHERE id=:i"), {"i": mid}).scalar() == 1
+        assert (
+            rls_conn.execute(
+                sa.text("SELECT count(*) FROM agents_memory.memories WHERE id=:i"), {"i": mid}
+            ).scalar()
+            == 1
+        )
 
-def test_retention_seed_helpers_work_under_rls(rls_conn): ...   # _seed_team(owner="u_o") + _seed_policy(days=30) visible under (team, u_o)
+
+def test_retention_seed_helpers_work_under_rls(
+    rls_conn,
+): ...  # _seed_team(owner="u_o") + _seed_policy(days=30) visible under (team, u_o)
+
 
 def test_as_owner_restores_app_role(rls_conn):
     with as_owner(rls_conn):
@@ -541,60 +766,129 @@ def test_as_owner_restores_app_role(rls_conn):
 - [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_rls_isolation.py
-TENANT_COL = {"scope_datasets": "workspace_id", "ragflow_tenants": "scope_id", "ragflow_migration_items": "scope_id"}  # default "tenant"
+TENANT_COL = {
+    "scope_datasets": "workspace_id",
+    "ragflow_tenants": "scope_id",
+    "ragflow_migration_items": "scope_id",
+}  # default "tenant"
+
 
 def _rls_tables(c):
-    return [t for t in c.execute(sa.text("SELECT tablename FROM pg_tables WHERE schemaname='agents_memory'")).scalars()
-            if t not in RLS_EXEMPT_TABLES]
+    return [
+        t
+        for t in c.execute(
+            sa.text("SELECT tablename FROM pg_tables WHERE schemaname='agents_memory'")
+        ).scalars()
+        if t not in RLS_EXEMPT_TABLES
+    ]
+
 
 def test_no_context_reads_nothing(app_engine, seeded_ab):
     with app_engine.connect() as c:
-        assert {t: c.execute(sa.text(f"SELECT count(*) FROM agents_memory.{t}")).scalar() for t in _rls_tables(c)} == \
-               {t: 0 for t in _rls_tables(c)}
+        assert {
+            t: c.execute(sa.text(f"SELECT count(*) FROM agents_memory.{t}")).scalar()
+            for t in _rls_tables(c)
+        } == {t: 0 for t in _rls_tables(c)}
+
 
 def test_missing_where_cannot_cross_tenants(app_engine, seeded_ab):
     with rls.connect(app_engine, tenant=seeded_ab.a, user=seeded_ab.a) as c:
-        for t in ("memories", "investigation_events", "claim_content", "prompt_templates", "document_annotations", "scope_datasets"):
+        for t in (
+            "memories",
+            "investigation_events",
+            "claim_content",
+            "prompt_templates",
+            "document_annotations",
+            "scope_datasets",
+        ):
             col = TENANT_COL.get(t, "tenant")
-            assert set(c.execute(sa.text(f"SELECT DISTINCT {col} FROM agents_memory.{t}")).scalars()) <= {seeded_ab.a}
+            assert set(
+                c.execute(sa.text(f"SELECT DISTINCT {col} FROM agents_memory.{t}")).scalars()
+            ) <= {seeded_ab.a}
+
 
 def test_cross_tenant_insert_rejected(app_engine, seeded_ab):
-    with rls.connect(app_engine, tenant=seeded_ab.a, user=seeded_ab.a) as c, \
-         pytest.raises(sa.exc.ProgrammingError, match="new row violates row-level security policy"):
-        c.execute(sa.text("INSERT INTO agents_memory.claim_content (content, tenant) VALUES ('x', :b)"), {"b": seeded_ab.b})
+    with (
+        rls.connect(app_engine, tenant=seeded_ab.a, user=seeded_ab.a) as c,
+        pytest.raises(sa.exc.ProgrammingError, match="new row violates row-level security policy"),
+    ):
+        c.execute(
+            sa.text("INSERT INTO agents_memory.claim_content (content, tenant) VALUES ('x', :b)"),
+            {"b": seeded_ab.b},
+        )
 
-def test_removed_member_refused_by_the_database(app_engine, owner_engine, seeded_ab, platform_client):
-    with owner_engine.begin() as o:   # bypass revocation on purpose: RLS alone must refuse
-        o.execute(sa.text("DELETE FROM agents_memory.memberships WHERE tenant=:t AND user_id=:c"), {"t": seeded_ab.team, "c": seeded_ab.c})
+
+def test_removed_member_refused_by_the_database(
+    app_engine, owner_engine, seeded_ab, platform_client
+):
+    with owner_engine.begin() as o:  # bypass revocation on purpose: RLS alone must refuse
+        o.execute(
+            sa.text("DELETE FROM agents_memory.memberships WHERE tenant=:t AND user_id=:c"),
+            {"t": seeded_ab.team, "c": seeded_ab.c},
+        )
     with pytest.raises(MemoryError) as e:
-        with rls.connect(app_engine, tenant=seeded_ab.team, user=seeded_ab.c): pass
+        with rls.connect(app_engine, tenant=seeded_ab.team, user=seeded_ab.c):
+            pass
     assert e.value.code == MemoryErrorCode.NOT_FOUND
-    r = platform_client.post("/am/v1/tools/recall_memory", json={"thread_id": "rls"}, headers={"Authorization": f"Bearer {seeded_ab.c_key}"})
-    assert r.status_code == 404 and r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE"   # KeyResolver (P0-8) answers first
+    r = platform_client.post(
+        "/am/v1/tools/recall_memory",
+        json={"thread_id": "rls"},
+        headers={"Authorization": f"Bearer {seeded_ab.c_key}"},
+    )
+    assert (
+        r.status_code == 404 and r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE"
+    )  # KeyResolver (P0-8) answers first
 
-def test_forget_redacts_window_written_content(owner_engine, app_engine, seeded_ab): ...
+
+def test_forget_redacts_window_written_content(owner_engine, app_engine, seeded_ab):
+    ...
     # as owner: claim_content(content) with NULL tenant + a memory of A referencing it (an old build after 0018);
     # re-exec 0019 inside a rolled-back owner transaction (down file first) -> tenant == A;
     # forget_memory under A's context -> redacted is true
-def test_kill_switch_round_trip(owner_engine, seeded_ab): ...
+
+
+def test_kill_switch_round_trip(owner_engine, seeded_ab):
+    ...
     # one rolled-back owner transaction: exec the down file -> no relrowsecurity; SET LOCAL ROLE am_app;
     # am_set_context(T, C) succeeds and memories count > 0; RESET ROLE; exec 0019 -> am_set_context(T, C) raises 42501
+
+
 def test_recall_plan_uses_scope_index(app_engine, seeded_ab):
     with rls.connect(app_engine, tenant=seeded_ab.a, user=seeded_ab.a) as c:
         c.execute(sa.text("SET LOCAL enable_seqscan = off"))
-        plan = "\n".join(c.execute(sa.text("EXPLAIN SELECT * FROM agents_memory.memories WHERE tenant=:a AND user_id=:a"), {"a": seeded_ab.a}).scalars())
+        plan = "\n".join(
+            c.execute(
+                sa.text(
+                    "EXPLAIN SELECT * FROM agents_memory.memories WHERE tenant=:a AND user_id=:a"
+                ),
+                {"a": seeded_ab.a},
+            ).scalars()
+        )
     assert "memories_scope_idx" in plan and "SubPlan" not in plan
+
 
 # extensions/memory/test_rls_catalog.py
 def test_every_table_enforces_rls_except_exempt(owner_conn):
-    rows = owner_conn.execute(sa.text("""SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
-        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='agents_memory' AND c.relkind='r'""")).all()
+    rows = owner_conn.execute(
+        sa.text("""SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='agents_memory' AND c.relkind='r'""")
+    ).all()
     assert {r.relname for r in rows if not r.relrowsecurity} <= RLS_EXEMPT_TABLES
     assert not any(r.relforcerowsecurity for r in rows)
-def test_pre_context_tables_are_exempt_and_readable(owner_conn): ...  # relrowsecurity false for accounts, auth_tokens, gateway_sessions; am_app (QA DSN) reads each with no context set
-def test_every_rls_table_has_an_am_app_policy(owner_conn): ...      # pg_policies covers every relrowsecurity table
-def test_am_app_cannot_bypass(owner_conn): ...                      # rolbypassrls is false and am_app owns no agents_memory table
-def test_no_null_tenant_referenced_content(owner_conn): ...         # referenced claim_content rows with tenant IS NULL == 0
+
+
+def test_pre_context_tables_are_exempt_and_readable(
+    owner_conn,
+): ...  # relrowsecurity false for accounts, auth_tokens, gateway_sessions; am_app (QA DSN) reads each with no context set
+def test_every_rls_table_has_an_am_app_policy(
+    owner_conn,
+): ...  # pg_policies covers every relrowsecurity table
+def test_am_app_cannot_bypass(
+    owner_conn,
+): ...  # rolbypassrls is false and am_app owns no agents_memory table
+def test_no_null_tenant_referenced_content(
+    owner_conn,
+): ...  # referenced claim_content rows with tenant IS NULL == 0
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_rls_isolation.py extensions/memory/test_rls_catalog.py`. Expected: the no-context counts are above 0, the cross-tenant INSERT `DID NOT RAISE`, and the catalog lists every table without RLS.
 - [x] **Step 3: Implement** the two SQL files and the README row as listed.
@@ -636,8 +930,18 @@ def test_no_null_tenant_referenced_content(owner_conn): ...         # referenced
 # tests/acceptance/test_kit.py (append)
 @requires_db
 def test_rls_role_preflight():
-    assert stack.check_rls_roles(os.environ["AGENTS_MEMORY_TEST_QA_DSN"], os.environ["AGENTS_MEMORY_MIGRATE_DSN"]) == []
-    assert stack.check_rls_roles(os.environ["AGENTS_MEMORY_MIGRATE_DSN"], os.environ["AGENTS_MEMORY_MIGRATE_DSN"]) != []
+    assert (
+        stack.check_rls_roles(
+            os.environ["AGENTS_MEMORY_TEST_QA_DSN"], os.environ["AGENTS_MEMORY_MIGRATE_DSN"]
+        )
+        == []
+    )
+    assert (
+        stack.check_rls_roles(
+            os.environ["AGENTS_MEMORY_MIGRATE_DSN"], os.environ["AGENTS_MEMORY_MIGRATE_DSN"]
+        )
+        != []
+    )
 ```
 ```bash
 grep -c "rls_enable.down.sql" scripts/ci/run_memory_gates.sh                     # expect 0 now

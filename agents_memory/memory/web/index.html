@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="">
+  <title>agents-memory</title>
+  <link rel="icon" type="image/svg+xml" href="/workbench/favicon.svg">
+  <script src="/workbench/theme-boot.js"></script>
+  <link rel="stylesheet" href="/workbench/tokens.css">
+  <link rel="stylesheet" href="/workbench/style.css">
+  <script type="module" src="/workbench/app.js"></script>
+</head>
+<body>
+  <a id="skip" class="skip" href="#view" data-i18n="nav.skip">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="#/workspaces" data-i18n="app.name">agents-memory</a>
+    <select id="workspace" aria-label="Workspaces" data-i18n-aria-label="nav.workspaces" hidden></select>
+    <nav id="nav" aria-label="Sections" data-i18n-aria-label="nav.label" hidden>
+      <a href="#/workspaces" data-section="workspaces" data-icon="users"><span data-i18n="nav.workspaces">Workspaces</span></a>
+      <a href="#/annotations" data-section="annotations" data-workspace data-icon="folder-open"><span data-i18n="nav.annotations">Annotations</span></a>
+      <a href="#/memory" data-section="memory" data-workspace data-icon="brain"><span data-i18n="nav.memory">Memory</span></a>
+      <a href="#/keys" data-section="keys" data-icon="key-round"><span data-i18n="nav.keys">Access keys</span></a>
+    </nav>
+    <details id="account" class="menu">
+      <summary aria-label="Account menu" title="Account menu" data-i18n-aria-label="nav.menu" data-i18n-title="nav.menu" data-icon="menu"></summary>
+      <div class="menu-panel">
+        <p id="identity" class="muted" hidden></p>
+        <label data-icon="languages"><span data-i18n="lang.label">Language</span>
+          <select id="language"><option value="en">English</option><option value="zh">中文</option></select>
+        </label>
+        <label data-icon="sun"><span data-i18n="theme.label">Theme</span>
+          <select id="theme">
+            <option value="light" data-i18n="theme.light">Light</option>
+            <option value="dark" data-i18n="theme.dark">Dark</option>
+            <option value="system" data-i18n="theme.system">System</option>
+          </select>
+        </label>
+        <a href="/workbench/guide.html" target="_blank" rel="noreferrer" data-icon="book-open"><span data-i18n="nav.guide">Guide</span></a>
+        <button id="sign-out" type="button" data-icon="log-out" hidden><span data-i18n="nav.signOut">Sign out</span></button>
+      </div>
+    </details>
+  </header>
+  <main id="screen">
+    <div id="toast" class="toast"></div>
+    <div id="view"></div>
+  </main>
+</body>
+</html>

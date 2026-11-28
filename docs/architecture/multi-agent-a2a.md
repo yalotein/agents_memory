@@ -1,10 +1,17 @@
 # Multi-agent A2A (agent-to-agent)
 
-This page describes A2A, the small HTTP protocol that lets agents call each other directly,
-and the three-agent demo fleet that exercises it. Read it if you work on agent-to-agent
-calls, run the demo fleet, or change its keys and access rules.
+This page describes the private agent-to-agent dialect, the platform relay that calls it,
+and the three-agent demo fleet that exercises it. Read it if you work on that relay, run the
+demo fleet, or change its keys and access rules.
 
-**Status: the protocol and the test fleet work.** The working implementation is the demo
+**Status: frozen.** This is a private 0.1 dialect (`POST /a2a/call`), not the public A2A 1.0
+protocol, and it is **not the product's A2A layer**. Remote agents join debates through
+agents_debate, which is an A2A 1.0 client. The relay and the demo fleet get no new features
+and no new callers; security fixes still land and their tests still run in the gate. The
+known findings deferred with them (EXCH-11 and others) are in
+[`2026-11-22-frozen-a2a-relay.md`](../issues/2026-11-22-frozen-a2a-relay.md).
+
+The protocol and the test fleet work. The working implementation is the demo
 agent. It checks a separate key for each caller with `hmac.compare_digest`, enforces an
 access list, and serves its skill list from one source of truth. The old placeholder
 package `extensions/a2a/` was deleted on 2026-11-20 ([changelog](../changelogs/2026-11-20-rescue-p7.md)). See
@@ -12,18 +19,19 @@ package `extensions/a2a/` was deleted on 2026-11-20 ([changelog](../changelogs/2
 
 ## What A2A is for
 
-A2A is a lightweight HTTP/JSON protocol for agents to call **each other directly**. It is a
-side channel next to the central orchestrator. Use it for quick exchanges between agents,
-such as "ask another agent's opinion" in a multi-agent discussion, without going through
-the orchestrator (Layer 2).
+The dialect is a lightweight HTTP/JSON protocol for the demo agents to call **each other
+directly**. It was built as a side channel next to the central orchestrator, for quick
+exchanges such as "ask another agent's opinion", and it exists now to test the per-caller
+key check and access list with real processes.
 
-The reference implementation is **`extensions/testing/demo_agent/main.py`**, a small FastAPI
+The reference implementation is **`agents_memory/testing/demo_agent/main.py`**, a small FastAPI
 agent. Its auth and memory code is in `demo_state.py`, and its request models are in
 `demo_models.py`. The three test agents, alpha, beta and gamma, run the same image with
 different identity settings.
 
 The platform also has a relay, `/am/v1/a2a/peers*`, that lets a signed-in user call an
-allowlisted peer through the server without seeing the peer's key. It is configured in
+allowlisted peer of this dialect through the server without seeing the peer's key. It is
+frozen with the fleet. It is configured in
 [platform deployment: A2A peers](../usage/platform-deployment.md#a2a-peers).
 
 ## Wire protocol
@@ -48,7 +56,7 @@ Each call to `/a2a/call` is checked in two steps before anything runs:
 
 1. **Who is calling.** The caller names itself in `X-Caller-Agent`. The agent looks up that
    caller's expected key and compares it with `X-Agent-API-Key` using
-   **`hmac.compare_digest`** (through the shared comparator in `extensions/auth`). An unknown
+   **`hmac.compare_digest`** (through the shared comparator in `agents_memory/auth`). An unknown
    caller or a wrong key gets **`401`**. There is no prefix shortcut and no bypass: an agent
    with no keys configured accepts no one.
 2. **May they call this agent.** The caller must appear in this agent's `can_be_called_by`
@@ -115,26 +123,25 @@ The `acl` block lets every fleet agent call every other one, and also lets `agen
 alpha. There is deliberately **no outbound `can_call` key**: nothing ever checked one, so it
 was removed as dead config.
 
-A **real (non-test) deployment** identity is set in `secrets.env` (template:
-`config/secrets.env.example`): `A2A_AGENT_ID=ragflow_agent`,
-`A2A_API_KEY=sk_a2a_ragflow_agent_CHANGEME` (a placeholder; the real value lives only in the
-git-ignored `secrets.env`), and `A2A_CONFIG_PATH=/app/config/agents.yaml`.
+The settings template `config/secrets.env.example` still lists `A2A_AGENT_ID`, `A2A_API_KEY`
+and `A2A_CONFIG_PATH=/app/config/agents.yaml` for a non-test agent. No such deployment
+exists: nothing uses `A2A_AGENT_ID` or `A2A_API_KEY`, and the fleet sets its own
+`A2A_CONFIG_PATH`. Removing them is deferred with the frozen relay (EXCH-05).
 
-## The demo skill list (`extensions/testing/a2a_skills_contract.py`)
+## The demo skill list (`agents_memory/testing/a2a_skills_contract.py`)
 
 `/a2a/skills` has exactly **one** source. The demo agent serves the `DEMO_A2A_SKILLS` list
-from `extensions/testing/a2a_skills_contract.py` (through `get_demo_a2a_skills()`), so what
+from `agents_memory/testing/a2a_skills_contract.py` (through `get_demo_a2a_skills()`), so what
 the endpoint advertises and the canonical list cannot drift apart. The list has four
 entries: `chat`, `ask_opinion`, `ask_peer` and `health_check`. A drift test,
-`extensions/testing/test_demo_agent_auth.py`, checks that the advertised set equals the
+`agents_memory/testing/test_demo_agent_auth.py`, checks that the advertised set equals the
 canonical set.
 
 This module is **test-only**. It documents the demo's actions; it is not a general A2A
 skill registry. An earlier `SkillRegistry` scaffold in `extensions/a2a/skills.py` had no
 users and was deleted (see
 [`2026-09-29-a2a-skills-registry-placeholder.md`](../issues/2026-09-29-a2a-skills-registry-placeholder.md)).
-If a real `extensions/a2a/server.py` is ever added, update its entry in
-`component-status.md`.
+No A2A server is planned here: the code is frozen.
 
 ## Test environment (`deploy/docker-compose.test.yml`)
 
@@ -182,9 +189,9 @@ walks through the whole demo.
   shared `trace_id`), a `/chat` conversation, 10 concurrent calls, and error handling. It
   writes JSON and Markdown reports (`test_report.json` and `test_report.md`) to the
   system temp folder and prints their paths; set `REPORT_DIR` to write them elsewhere.
-- The unit tests of the demo agent are in `extensions/testing/` (`test_demo_agent.py`,
+- The unit tests of the demo agent are in `agents_memory/testing/` (`test_demo_agent.py`,
   `test_demo_agent_ask.py`, `test_demo_agent_auth.py`).
-- An older in-process test, `extensions/testing/test_a2a_integration.py`, was deleted on
+- An older in-process test, `agents_memory/testing/test_a2a_integration.py`, was deleted on
   2026-10-03. It imported an `extensions.a2a` package that was never committed, so every test
   in it skipped.
 

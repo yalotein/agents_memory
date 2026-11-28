@@ -204,7 +204,7 @@ shared tenant is now retired.
 - **Health checks.** The gateway's `/healthz` reports `token_keys` (instead of
   `ragflow_api_key`) as failed when `AM_RAGFLOW_TOKEN_KEYS` is missing or does not parse.
   The platform's `/ready` answers 503 `RAGFLOW_UNAVAILABLE` (`tenancy_not_configured`)
-  without the key ring and salt. See [platform deployment](platform-deployment.md).
+  without the key ring and salt, unless `RAGFLOW_API_KEY` is empty too (memory-only mode). See [platform deployment](platform-deployment.md).
 
 ## Datasets
 
@@ -310,7 +310,7 @@ In 0.2.x, the old 0.1 names kept working for one release and printed a deprecati
 | Fields `tenant`, `tenant_id`, `team`, `sub`, `invitee_sub`, `display_name`, `response`, `recorded_memory_id` | `team_id`/`workspace_id`, `user_id`, `name`, `reply`, `memory_id` | only the root routes took them, and they answer 404 |
 | MCP tools `recall`, `recall_latest`, `list_my_memory`, `corpus_upload`, `corpus_parse`, `corpus_documents`, `search_corpus`, `list_accessible_workspaces`, `list_my_teams`, `what_have_we_ruled_out`, `provenance_for` | `recall_memory`, `list_memory_threads`, `upload_document`, `parse_document`, `list_documents`, `search_documents`, `list_workspaces`, `list_ruled_out`, `get_provenance` | unknown tool |
 | MCP `index_projection_stats` | `am admin index-stats` | unknown tool |
-| Arguments `api_key`, `key_alias`, `source`, `threshold`, `namespace`/`thread_id` on `forget`, `dataset_id` outside the six document and annotation tools | request identity, env or keyring; `source_ref`; `forget(memory_id)` | `VALIDATION_ERROR` with `details.field` |
+| Arguments `api_key`, `key_alias`, `source`, `threshold`, `namespace`/`thread_id` on `forget`, `dataset_id` outside the six document and annotation tools | request identity, env or keyring; `source_ref`; `forget(memory_id)` | `VALIDATION_ERROR` with `details.fields` |
 | `degraded: true` and `reason` in tool results | `warnings[]` | the flags are gone |
 | Codes `MEMORY_STORE_UNAVAILABLE`, `TEAM_NOT_FOUND`, `TEAM_KEY_NOT_ALLOWED`, `RATE_LIMIT_EXCEEDED` and `details.legacy_code` | `STORE_UNAVAILABLE`, `WORKSPACE_NOT_AVAILABLE`, `PINNED_KEY_NOT_ALLOWED`, `RATE_LIMITED` | only the new code; no `legacy_code` |
 | Warnings `DEPRECATED_NAME`, `IGNORED_ARGUMENT` | none | never emitted |
@@ -363,4 +363,54 @@ path must change:
   `docker-compose.platform.yml` needs the new `gateway` command.
 - Imports become `extensions.platform...`. Logger names (`langchain_agent`) are unchanged,
   so log filters keep working.
-- Reinstall an editable checkout (`pip install -e .[dev]`) so it sees the new path.
+- Reinstall an editable checkout (`pip install -e ".[dev]"`) so it sees the new path.
+
+## After 0.3.1: the package is `agents_memory`
+
+The import package was renamed from `extensions` to `agents_memory`, so it no longer collides
+with another project's `extensions` package, and the wheel ships only `agents_memory`. Change
+custom unit files, cron lines, MCP client configs and imports:
+
+- `python -m extensions.X` becomes `python -m agents_memory.X` (for example
+  `python -m agents_memory.platform`, `python -m agents_memory.memory.migrate`,
+  `python -m agents_memory.memory mcp serve`). The `am` command is unchanged.
+- The gateway starts with
+  `python -m uvicorn --factory agents_memory.platform.gateway.app:create_app`.
+- The Claude Code Skill folder is `agents_memory/claude-code-skills/agents-memory/`.
+  Reinstall it.
+- Reinstall an editable checkout (`pip install -e ".[dev]"`) so the `am` entry point and the
+  import path follow the rename.
+
+A source checkout keeps a one-file `extensions/` alias, so `python -m extensions.X` still
+works there for older commands; an installed wheel has no `extensions` package.
+
+## After 0.3.1: a key's shape and its last use (migration 0025)
+
+- Run `python -m agents_memory.memory.migrate` before you deploy a platform built with
+  migration 0025: its key list, `GET /am/v1/keys`, reads the three new columns.
+- Nothing is backfilled. A key minted earlier shows no shape (`key_prefix` and `key_last4`
+  are null); its `last_used_at` is filled the first time it is used.
+- From then on a request that presents a key writes that key's `last_used_at`, at most once
+  every five minutes for one key. When the write cannot be made, the error's type is logged
+  and the request goes on.
+- To undo it, roll the platform back first, then run
+  `agents_memory/memory/migrations/rollback/0025_key_shape.down.sql` with the owner DSN
+  ([migrations](../../agents_memory/memory/migrations/README.md#rolling-back)). It drops the
+  three columns and with them every key's shape and last use.
+
+## After 0.3.1: a citation keeps its own label (migration 0026)
+
+- Run `python -m agents_memory.memory.migrate` before you deploy a platform built with
+  migration 0026: its `recall_investigation` reads the new column,
+  `claim_provenance.source_label`, to attach each citation to the finding that carries its
+  label. A platform from before this change matches a citation by the claim's text only, so it
+  runs against the migrated schema unchanged.
+- The migration gives the label to a citation that is the only one of its document. A document
+  cited for several claims leaves every one of them without a label (which claim the label
+  belonged to can no longer be told), and recall matches those citations by text. The same holds
+  for a citation that a platform from before 0026 records between the two steps.
+- To undo it, roll the platform back first, then run
+  `agents_memory/memory/migrations/rollback/0026_claim_provenance_source_label.down.sql` with
+  the owner DSN
+  ([migrations](../../agents_memory/memory/migrations/README.md#rolling-back)). It drops the
+  column, and with it the label of every citation.

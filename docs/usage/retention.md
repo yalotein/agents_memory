@@ -6,8 +6,10 @@ retention run deletes, and how deleting a team works from start to finish.
 A few terms first:
 
 - A *team* is a group of people who share one workspace. A team *owner* manages it.
-- A *retention window* is the number of days a team keeps its memories. An owner can also set
-  a separate window for documents.
+- A *retention window* is the number of days a team keeps its memories, meaning the notes an
+  agent stores with `remember`. An owner can also set a separate window for documents.
+  Investigations, a published debate included, are outside the window: see
+  [What the window does not reach](#what-the-window-does-not-reach).
 - *Enforcing* retention means deleting what is older than the window. The platform does this
   only when the retention job runs.
 - *Archiving* a team is the first step of deleting it. The team disappears at once, and the
@@ -53,14 +55,16 @@ The job prints one JSON document with three fields:
 | `purged` | memories plus documents deleted, over all teams |
 | `failed` | `[{"team", "error"}]`; the error is an exception type or `failures`, and messages are never echoed |
 
-It exits 0 when `failed` is empty and 1 otherwise.
+It exits 0 when `failed` is empty and 1 otherwise. It exits 2 without running any team when
+`RAGFLOW_API_KEY` is set but `AM_RAGFLOW_TOKEN_KEYS` or `AM_RAGFLOW_TENANT_SALT` is not,
+because it could not reach any workspace's documents.
 
 Without `RAGFLOW_API_KEY` the job warns `RAGFLOW_UNCONFIGURED` on stderr. Every expired memory
 then stays for the next run and is counted as an index failure.
 
 ### Other ways to run it
 
-- **Outside compose:** run `python -m extensions.memory.retention_job --by <actor>`. It
+- **Outside compose:** run `python -m agents_memory.memory.retention_job --by <actor>`. It
   connects over `AGENTS_MEMORY_MAINT_DSN`, or over the owner DSN `AGENTS_MEMORY_MIGRATE_DSN`
   when that is unset (see [the maintenance role](row-level-security.md#maintenance-role)).
 - **One team:** run `am teams retention run <team-id> --yes`. Add `--dry-run` to preview the
@@ -82,6 +86,16 @@ then stays for the next run and is counted as an index failure.
   (older than the memory window), and as orphans. An annotation is an orphan when a complete
   listing of the team dataset no longer contains its document. Annotations in other datasets
   are never swept as orphans.
+
+### What the window does not reach
+
+A run purges memories, opted-in documents and annotations only. An investigation holds its
+findings, ruled-out lines, sources and their quotes in other tables, and no run reads them for
+a team that is not archived. A debate a team published through agents_debate is such an
+investigation: it stays, and is recalled in full, however long ago it was published. Those
+rows go when the team is archived, in [Purge the data](#purge-the-data). Extending the window
+to investigations is an open decision in
+[`retention-window-skips-investigations`](../issues/2026-11-27-retention-window-skips-investigations.md).
 
 The summary reports what matched (`memories`, `documents` and `annotations_purged`) next to
 the deletion counters `purged`, `corpus_purged`, `index_failures` and `corpus_failures`.
@@ -126,7 +140,7 @@ If the archive is refused, nothing changes:
 
 ### Purge the data
 
-An archived team no longer appears in `am teams list`, so a cron loop over that list skips
+An archived team no longer appears in `am admin teams list`, so a cron loop over that list skips
 it. Run enforcement on the archived team's id explicitly. The id is in the archive result, or
 you can look it up:
 
@@ -156,10 +170,10 @@ anything:
 
 ```bash
 .venv/bin/python - <<'PY'
-from extensions.memory import db, retention
-from extensions.memory._dsn import MIGRATE_DSN_ENV, resolve_dsn
-from extensions.memory.repo import MemoryRepo
-from extensions.memory.ragflow_index import RagflowIndex
+from agents_memory.memory import db, retention
+from agents_memory.memory._dsn import MIGRATE_DSN_ENV, resolve_dsn
+from agents_memory.memory.repo import MemoryRepo
+from agents_memory.memory.ragflow_index import RagflowIndex
 engine = db.create_engine(resolve_dsn(MIGRATE_DSN_ENV))  # owner DSN: "ops" is not a member
 print(retention.enforce_team_retention(engine, RagflowIndex.from_env(bindings=MemoryRepo(engine)),
                                        team="<team-id>", actor="ops"))

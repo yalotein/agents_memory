@@ -78,8 +78,10 @@ instead, build the image directly and pass `--build-arg NPM_REGISTRY=<mirror>` t
 
 ### Running the gateway natively
 
-A gateway run on the host, instead of in Compose, serves `ragflow/web/dist`. Build it with
-Node `^20.19 || >=22.12`:
+A gateway run on the host, instead of in Compose, serves `ragflow/web/dist`. Without the
+build it still starts and serves the Workbench and `/am/v1`; RAGFlow API routes answer `503`
+`RAGFLOW_UNAVAILABLE` (`ragflow_web_not_built`), RAGFlow pages say that documents are not set
+up, and `/healthz` reports `dist`. Build it with Node `^20.19 || >=22.12`:
 
 ```bash
 cd ragflow/web && npm ci && npm run build
@@ -114,7 +116,7 @@ that workspace's own tenant token. The browser never receives a RAGFlow key.
 
 Only the routes that RAGFlow's dataset, chat and search pages need are forwarded, each
 scoped to the selected workspace. Every other RAGFlow route returns 403. The route table is
-`extensions/platform/gateway/policy.py`; the page-by-page audit is
+`agents_memory/platform/gateway/policy.py`; the page-by-page audit is
 [ragflow-workspace-route-audit.md](../architecture/ragflow-workspace-route-audit.md).
 
 Deployments that ran the 2026-11-17 pass-through gateway (`0e8de3a`) must rotate the RAGFlow
@@ -166,7 +168,7 @@ different project name addresses a different stack and a different data volume.
 | Endpoint | Served by | What it checks |
 | --- | --- | --- |
 | `GET /health` | platform | The process is alive. |
-| `GET /ready` | platform | The necessary database tables, using the runtime role. Answers `503` `RAGFLOW_UNAVAILABLE` (`tenancy_not_configured`) when `AM_RAGFLOW_TOKEN_KEYS` or `AM_RAGFLOW_TENANT_SALT` is missing. |
+| `GET /ready` | platform | The necessary database tables, using the runtime role, and that row-level security binds that role: `503` `STORE_UNAVAILABLE` (`rls_inactive`) when RLS is off or the role has `BYPASSRLS`, unless `AM_RLS_OPTIONAL=1`. With `RAGFLOW_API_KEY` empty it answers `200` with `"mode": "memory_only"` (documents are off; the Workbench hides their screens). Otherwise it answers `503` `RAGFLOW_UNAVAILABLE` (`tenancy_not_configured`) when `AM_RAGFLOW_TOKEN_KEYS` or `AM_RAGFLOW_TENANT_SALT` is missing, and `"mode": "full"` when ready. |
 | `GET /healthz` | gateway | See below. |
 
 `/health` and `/ready` stay at the platform root, unversioned. Neither claims that RAGFlow,
@@ -218,6 +220,13 @@ URL to the owner.
 Keep Postgres and the platform API on loopback; Serve should target the gateway only. Do not
 configure Serve before the candidate is accepted, since that makes the application reachable
 to tailnet users.
+
+Behind Serve (or any TLS proxy) every browser reaches the gateway from the proxy's address.
+To keep one rate-limit budget per browser, list the proxy in `AM_GATEWAY_TRUSTED_PROXIES`
+in `secrets.env`: `127.0.0.1` for a proxy on the same host as a native gateway, or the
+proxy's address as the gateway container sees it under Compose. The gateway then takes the
+right-most address the proxy appended to `X-Forwarded-For`; from any other peer the header is
+ignored. Signed-in requests are limited per credential either way.
 
 To clean up after stopping an isolated acceptance deployment, use
 `sudo tailscale serve reset` only when the node has no other Serve services. On a shared
@@ -384,7 +393,7 @@ Nothing stores or logs the link. A malformed email exits 2 before any Compose ca
 
 The owner opens the link, sets a password, and signs in at
 `http://127.0.0.1:18081/workbench`. There they create a team and add members by email
-under "Manage team".
+on its **Members** tab.
 
 Without mail (`MAIL_BACKEND=none`), run `create-user` for a member before adding them, or
 later run `am accounts link <email> --purpose invite` in the `platform` container. The
@@ -398,7 +407,10 @@ platform. The main route groups are:
 - Identity: `POST|DELETE /am/v1/auth/session`, `/am/v1/auth/password`, magic-link and
   password-reset links, and `GET /am/v1/me`.
 - Access keys: `/am/v1/keys`, `DELETE /am/v1/keys/{key_id}` and
-  `POST /am/v1/keys/{key_id}/rotate`.
+  `POST /am/v1/keys/{key_id}/rotate`. Creating and rotating need a session plus the password
+  ([Access keys and passwords](accounts.md#access-keys-and-passwords)). `GET /am/v1/keys`
+  answers a documented model: each key carries its shape (`key_prefix`, `key_last4`) and
+  `last_used_at` beside its label, host, state and expiry.
 - Workspaces: `GET /am/v1/workspaces`.
 - Tool calls: `GET /am/v1/tools` and `POST /am/v1/tools/{name}`.
 - Team, invite, retention, agent-message and A2A routes.
@@ -420,8 +432,11 @@ personal or pinned key; they need no database DSN or RAGFlow key:
 
 ```bash
 claude mcp add --transport http agents-memory https://<platform-host>/am/v1/mcp/ \
-  --header "Authorization: Bearer $AGENTS_MEMORY_API_KEY"
+  --header 'Authorization: Bearer ${AGENTS_MEMORY_API_KEY}'
 ```
+
+The single quotes matter: Claude Code saves `${AGENTS_MEMORY_API_KEY}` as written and
+expands it when it connects, so the key never lands in its config file.
 
 How requests are authenticated:
 
@@ -457,12 +472,25 @@ add members by email or account ID, or remove them. How to use each screen:
 
 The browser transport exposes `/am/v1/tools` and `/am/v1/tools/{name}` over the same
 guarded tools as stdio MCP. Operator aliases and body-supplied credentials are rejected.
-JSON request size is bounded to 16 MiB.
+JSON request size is bounded to 1 MiB on every `/am/v1` route of the platform, and to 16 MiB
+on `/am/v1/tools/*` and the MCP mount. On those two a body that nests lists or objects deeper
+than 64 levels, or that the JSON parser refuses for a reason other than malformed JSON (an
+integer literal past the interpreter's digit limit, for instance), is `400 VALIDATION_ERROR`
+naming the body. A malformed body gets that answer on `/am/v1/tools/*` too. The MCP mount hands
+it on instead, and the `mcp` package answers its own `400`, a JSON-RPC parse error (`-32700`)
+that is not the platform's error envelope. Bodies the gateway reads itself (`/workbench/*`, the
+RAGFlow language change, chat and search configuration) are bounded to 1 MiB. Anything larger
+is `413` `PAYLOAD_TOO_LARGE` with `details.limit_bytes`, answered before any route reads the
+body. Uploads stream through unbounded by the gateway.
 
 ## A2A peers
 
 A2A (agent-to-agent) lets the platform call other agents over HTTP. It is configured for
 the HTTP API only; the Workbench has no A2A screen.
+
+**Frozen.** This relay speaks a private 0.1 dialect, not the public A2A 1.0 protocol, and it
+is not the product's A2A layer: remote agents join debates through agents_debate. It gets
+no new features; see [the frozen relay record](../issues/2026-11-22-frozen-a2a-relay.md).
 
 Peers are listed in the private `AM_A2A_WEB_PEERS_JSON` setting in `secrets.env`, which the
 Compose file passes to the platform as `A2A_WEB_PEERS_JSON`. Each entry holds the peer URL,
@@ -528,9 +556,11 @@ docker compose --env-file secrets.env -f deploy/docker-compose.test.yml up -d --
 
 Document features need a configured RAGFlow and working model provider access.
 `AM_PLATFORM_RAGFLOW_URL` selects the RAGFlow URL. `RAGFLOW_API_KEY` is required for
-document operations. Without it, the document tools report `ragflow_not_configured`
-instead of fabricated results, and memory-only operation keeps working. The platform's
-private database is separate from any database you already run.
+document operations. Without it, the document tools answer with a `RAGFLOW_UNCONFIGURED`
+warning: nothing is stored and a search returns no results, never fabricated ones, and
+memory-only operation keeps working. The other warnings the tools answer are listed in
+[corpus-file-ingest.md](corpus-file-ingest.md#when-the-index-cannot-be-reached-all-four-tools).
+The platform's private database is separate from any database you already run.
 
 The optional LangGraph agent runs model-directed follow-up retrieval through the same
 workspace index as `search_documents`, routed to the workspace's RAGFlow tenant. The model
@@ -628,8 +658,8 @@ To restore, use a **separate fresh deployment**:
    defaults.
 
 The script checks the digest before it starts Postgres or runs any destructive command. It
-then starts only the target Postgres, replaces its empty database from the dump, and starts
-the rest of the stack:
+then starts only the target Postgres, creates the roles the dump names, replaces its empty
+database from the dump, and starts the rest of the stack:
 
 ```bash
 set -euo pipefail
@@ -673,12 +703,21 @@ while IFS= read -r existing_volume; do
 done <<< "$all_volume_names"
 docker compose --project-name "$project" --env-file secrets.env \
   -f deploy/docker-compose.platform.yml up -d --wait --wait-timeout 180 postgres
+# Create the roles the dump's owners and grants name. Roles belong to the whole
+# server, so they survive the dropdb below.
+docker compose --project-name "$project" --env-file secrets.env \
+  -f deploy/docker-compose.platform.yml run --rm provision
 docker compose --project-name "$project" --env-file secrets.env \
   -f deploy/docker-compose.platform.yml exec -T postgres \
   dropdb --maintenance-db=postgres --if-exists -U am_admin agents_memory
 docker compose --project-name "$project" --env-file secrets.env \
   -f deploy/docker-compose.platform.yml exec -T postgres \
   createdb --maintenance-db=postgres -U am_admin --owner=am_admin agents_memory
+# A new database lets PUBLIC connect, and the dump does not carry database ACLs:
+# close it again as provision does when it creates the database.
+docker compose --project-name "$project" --env-file secrets.env \
+  -f deploy/docker-compose.platform.yml exec -T postgres \
+  psql -q -U am_admin -d postgres -c 'REVOKE CONNECT ON DATABASE agents_memory FROM PUBLIC'
 cat "$backup_file" | docker compose --project-name "$project" \
   --env-file secrets.env -f deploy/docker-compose.platform.yml exec -T postgres \
   pg_restore --exit-on-error -U am_admin -d agents_memory
@@ -698,7 +737,10 @@ valid on the source, and verify a known investigation and finding. Keep the sour
 untouched until the target is validated.
 
 A dated database-restore exercise used two independent projects and volumes with different
-random database passwords; its local QA report is not distributed with this repository.
+random database passwords; its local QA report is not distributed with this repository. The
+`restore` step of `scripts/gate_local.sh` runs the database half of this script on a fresh
+throwaway Postgres every time the gate runs, and fails unless the restored database dumps
+equal to the source and PUBLIC cannot connect to it.
 Restoring files and indexes, and testing an operator-managed encrypted off-host backup,
 are still outstanding.
 

@@ -20,7 +20,7 @@ from urllib.parse import urlparse
 import httpx
 import pytest
 
-from extensions.memory.ragflow_admin import RagflowAdmin, RagflowAdminError, encrypt_password
+from agents_memory.memory.ragflow_admin import RagflowAdmin, RagflowAdminError, encrypt_password
 
 pytestmark = [pytest.mark.e2e, pytest.mark.ragflow]
 BOOTSTRAP_FILE = Path(__file__).resolve().parents[2] / "ragflow/logs/admin_bootstrap_password.txt"
@@ -30,7 +30,11 @@ BOOTSTRAP_FILE = Path(__file__).resolve().parents[2] / "ragflow/logs/admin_boots
 def live_admin(monkeypatch):
     if os.environ.get("AGENTS_MEMORY_ALLOW_MUTATING_RAGFLOW_TESTS") != "1":
         pytest.skip("requires explicit disposable RAGFlow QA opt-in")
-    base = (os.environ.get("AGENTS_MEMORY_TEST_RAGFLOW_BASE_URL") or os.environ.get("RAGFLOW_BASE_URL") or "").rstrip("/")
+    base = (
+        os.environ.get("AGENTS_MEMORY_TEST_RAGFLOW_BASE_URL")
+        or os.environ.get("RAGFLOW_BASE_URL")
+        or ""
+    ).rstrip("/")
     admin_url = (os.environ.get("RAGFLOW_ADMIN_URL") or "http://127.0.0.1:9381").rstrip("/")
     if not base:
         pytest.skip("requires AGENTS_MEMORY_TEST_RAGFLOW_BASE_URL")
@@ -42,15 +46,21 @@ def live_admin(monkeypatch):
     if admin is None:
         pytest.skip("requires RAGFLOW_PROVISIONER_EMAIL and RAGFLOW_PROVISIONER_PASSWORD")
     with httpx.Client(base_url=f"{base}/api/v1", timeout=30) as api:
-        yield SimpleNamespace(admin=admin, api=api, admin_url=admin_url,
-                              email=f"am-adm-{uuid.uuid4().hex[:8]}@agents-memory.invalid")
+        yield SimpleNamespace(
+            admin=admin,
+            api=api,
+            admin_url=admin_url,
+            email=f"am-adm-{uuid.uuid4().hex[:8]}@agents-memory.invalid",
+        )
 
 
 def test_provision_mint_and_delete(live_admin):
     t, admin = live_admin, live_admin.admin
     try:
         user_id = admin.ensure_user(t.email, secrets.token_urlsafe(24))
-        assert user_id and admin.ensure_user(t.email, secrets.token_urlsafe(24)) == user_id  # 409 path
+        assert (
+            user_id and admin.ensure_user(t.email, secrets.token_urlsafe(24)) == user_id
+        )  # 409 path
         token = admin.mint_key(t.email)
         assert token in admin.list_keys(t.email)
         bearer = {"Authorization": f"Bearer {token}"}
@@ -73,13 +83,19 @@ def test_provision_mint_and_delete(live_admin):
 def test_operator_admin_session_survives(live_admin):
     t = live_admin
     password = os.environ.get("ADMIN_DEFAULT_PASSWORD") or (
-        BOOTSTRAP_FILE.read_text().strip() if BOOTSTRAP_FILE.exists() else "")
+        BOOTSTRAP_FILE.read_text().strip() if BOOTSTRAP_FILE.exists() else ""
+    )
     if not password:
         pytest.skip("requires ADMIN_DEFAULT_PASSWORD or ragflow/logs/admin_bootstrap_password.txt")
     pem = t.api.get("/auth/public-key").json()["data"]["public_key"]
     with httpx.Client(base_url=f"{t.admin_url}/api/v1/admin", timeout=30) as ui:
-        login = ui.post("/login", json={"email": os.environ.get("DEFAULT_SUPERUSER_EMAIL") or "admin@ragflow.io",
-                                        "password": encrypt_password(pem, password)})
+        login = ui.post(
+            "/login",
+            json={
+                "email": os.environ.get("DEFAULT_SUPERUSER_EMAIL") or "admin@ragflow.io",
+                "password": encrypt_password(pem, password),
+            },
+        )
         assert login.json()["code"] == 0
         ui.headers["Authorization"] = login.headers["Authorization"]
         provisioner = os.environ["RAGFLOW_PROVISIONER_EMAIL"]

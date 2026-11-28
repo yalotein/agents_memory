@@ -42,7 +42,7 @@ Each setting has an order of sources. The first one that is set wins.
 | Setting | Order |
 |---|---|
 | Profile | `--profile`, then `$AM_PROFILE`, then `default` |
-| Workspace | `--workspace`, then `$AM_WORKSPACE`, then the profile's `workspace`, then `personal` |
+| Workspace | `--workspace`, then `$AGENTS_MEMORY_WORKSPACE_ID`, then `$AM_WORKSPACE` (the older name; when both are set and differ, `am` warns and uses `$AGENTS_MEMORY_WORKSPACE_ID`), then the profile's `workspace`, then `personal` |
 | Access key (api mode) | `--api-key-stdin` (the first stdin line), then `$AGENTS_MEMORY_API_KEY`, then the keyring entry named by `$AGENTS_MEMORY_KEY_ALIAS` (the ring file is `$AGENTS_MEMORY_KEYRING`), then the profile key, then the profile session |
 
 To save a default workspace for the current profile, run `am workspaces use <id>`. It checks
@@ -93,6 +93,14 @@ am --profile local --as <name> keys create --json
 Without `--json`, a run that is not on a terminal exits 3 (`VALIDATION_ERROR`) before it sends
 any request.
 
+Over an api profile, `am keys create` and `am keys rotate <key-id>` need the session that
+`am auth login` saved, and they ask for the password every time (the first stdin line when
+stdin is not a terminal). A key alone cannot create keys. `--expires-days N` makes the key
+stop working after N days.
+
+A keyring file (`$AGENTS_MEMORY_KEYRING`) must be readable by its owner only
+(`chmod 600`); a file that group or others can read is refused with `VALIDATION_ERROR`.
+
 ## Destructive commands ask first
 
 These commands print a one-line impact before they send any request:
@@ -113,6 +121,10 @@ Human output is English or Chinese. That covers impact lines, prompts, table hea
 states, and the `error:` and `hint:` lines. `am` picks the language from `--lang en|zh`, then
 `$AM_LANG`, then `$LANG`. Any value that starts with `zh` means Chinese; anything else means
 English.
+
+`am me language set zh` (or `en`) saves a language on your account (`PATCH /am/v1/me`). It does not
+change CLI output; invite, reset and sign-in mail to you use it first, and the Workbench opens in
+it in a browser that has no choice of its own.
 
 `--json` output is never translated. It prints the result as is, and errors as one envelope
 with both `message` and `message_zh`.

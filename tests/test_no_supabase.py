@@ -9,12 +9,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-AUTH = "extensions.platform.auth"
+AUTH = "agents_memory.platform.auth"
 
 
 @pytest.fixture
 def app_client():
-    from extensions.platform.app import create_app
+    from agents_memory.platform.app import create_app
 
     with TestClient(create_app()) as client:
         yield client
@@ -30,16 +30,45 @@ def test_root_refresh_is_gone(app_client):
 
 
 def test_other_bearers_are_401_without_a_network_call(app_client):
-    r = app_client.get("/am/v1/me", headers={"Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.e30.sig"})
+    r = app_client.get(
+        "/am/v1/me", headers={"Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.e30.sig"}
+    )
     assert r.status_code == 401 and r.json()["error"]["code"] == "UNAUTHORIZED"
 
 
 def test_no_supabase_reference_outside_history():
-    out = subprocess.run(["git", "grep", "-n", "-i", "-E", "gotrue|supabase|jwt_verify", "--", ".",
-        ":!ragflow", ":!docs/changelogs", ":!docs/review", ":!docs/plans", ":!docs/issues",
-        ":!docs/learning", ":!docs/usage/20*", ":!tests/security", ":!scripts/security",
-        ":!tests/test_no_supabase.py"], capture_output=True, text=True, cwd=REPO_ROOT, check=False)
+    out = subprocess.run(
+        [
+            "git",
+            "grep",
+            "-n",
+            "-i",
+            "-E",
+            "gotrue|supabase|jwt_verify",
+            "--",
+            ".",
+            ":!ragflow",
+            ":!docs/changelogs",
+            ":!docs/review",
+            ":!docs/plans",
+            ":!docs/issues",
+            ":!docs/learning",
+            ":!docs/usage/20*",
+            ":!tests/security",
+            ":!scripts/security",
+            ":!tests/test_no_supabase.py",
+        ],
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT,
+        check=False,
+    )
     # An index that names this test file is not a Supabase reference.
-    hits = [line for line in out.stdout.splitlines()
-            if re.search("gotrue|supabase|jwt_verify", line.replace("test_no_supabase.py", ""), re.IGNORECASE)]
+    hits = [
+        line
+        for line in out.stdout.splitlines()
+        if re.search(
+            "gotrue|supabase|jwt_verify", line.replace("test_no_supabase.py", ""), re.IGNORECASE
+        )
+    ]
     assert hits == []

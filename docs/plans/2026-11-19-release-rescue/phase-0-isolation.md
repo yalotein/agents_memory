@@ -147,16 +147,40 @@ def test_removed_member_gate_has_a_call_for_every_tool():
     stub = {name: (lambda **kw: kw) for name in TOOL_ORDER}
     for name in TOOL_ORDER:
         assert _removed_member_call(stub, name, "sk_am_x")["api_key"] == "sk_am_x"
+
+
 # tool-order invariants (replace names[-5] and the tail list)
 assert names == list(TOOL_ORDER) and len(set(names)) == len(names) == 29
 # extensions/memory/test_server_index_stats.py
 assert EXPECTED_TOOL_ORDER == TOOL_ORDER
+
+
 # tests/test_repo_hygiene.py
 def test_no_tracked_file_references_deleted_harness():
-    out = subprocess.run(["git", "grep", "-l", "-e", "acceptance_case_gate", "-e", "audit_ragflow_runtime_inventory",
-                          "-e", "in-depth test", "--", "tests", "scripts", "extensions", ":!tests/test_repo_hygiene.py"],
-                         cwd=ROOT, capture_output=True, text=True)
+    out = subprocess.run(
+        [
+            "git",
+            "grep",
+            "-l",
+            "-e",
+            "acceptance_case_gate",
+            "-e",
+            "audit_ragflow_runtime_inventory",
+            "-e",
+            "in-depth test",
+            "--",
+            "tests",
+            "scripts",
+            "extensions",
+            ":!tests/test_repo_hygiene.py",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
     assert out.stdout.split() == []
+
+
 # tests/test_migrate_packaging.py
 assert [int(n[:4]) for n in names] == list(range(1, len(names) + 1))
 # tests/test_feature_inventory.py
@@ -427,51 +451,115 @@ The existing `GET /users/me` rewrite already reports the cookie language and sta
 
 ```python
 # gateway/policy.py
-DENIED_FAMILIES = (("GET","/api/v1/files"),("GET","/api/v1/files/f1"),("POST","/api/v1/file/rm"),("GET","/api/v1/document/get/doc-a"),
-  ("GET","/api/v1/system/tokens"),("POST","/api/v1/system/tokens"),("DELETE","/api/v1/system/tokens/t1"),("GET","/api/v1/tenants"),
-  ("GET","/api/v1/providers"),("PATCH","/api/v1/models/default"),("POST","/api/v1/mcp/servers"),("GET","/api/v1/connectors"),
-  ("GET","/api/v1/agents"),("POST","/api/v1/agents_openai/a1/chat/completions"),("POST","/api/v1/chats_openai/c1/chat/completions"),
-  ("GET","/api/v1/memories"),("POST","/api/v1/dify/retrieval"),("GET","/api/v1/admin/users"),("POST","/api/v1/files/link-to-datasets"),
-  ("POST","/api/v1/datasets"),("DELETE","/api/v1/datasets/ds-a"),("GET","/v1/document/download/x"),
-  ("GET","/api/v1/datasets/ds-a/%2e%2e/%2e%2e/system/tokens"),("GET","//api/v1/datasets"))
+DENIED_FAMILIES = (
+    ("GET", "/api/v1/files"),
+    ("GET", "/api/v1/files/f1"),
+    ("POST", "/api/v1/file/rm"),
+    ("GET", "/api/v1/document/get/doc-a"),
+    ("GET", "/api/v1/system/tokens"),
+    ("POST", "/api/v1/system/tokens"),
+    ("DELETE", "/api/v1/system/tokens/t1"),
+    ("GET", "/api/v1/tenants"),
+    ("GET", "/api/v1/providers"),
+    ("PATCH", "/api/v1/models/default"),
+    ("POST", "/api/v1/mcp/servers"),
+    ("GET", "/api/v1/connectors"),
+    ("GET", "/api/v1/agents"),
+    ("POST", "/api/v1/agents_openai/a1/chat/completions"),
+    ("POST", "/api/v1/chats_openai/c1/chat/completions"),
+    ("GET", "/api/v1/memories"),
+    ("POST", "/api/v1/dify/retrieval"),
+    ("GET", "/api/v1/admin/users"),
+    ("POST", "/api/v1/files/link-to-datasets"),
+    ("POST", "/api/v1/datasets"),
+    ("DELETE", "/api/v1/datasets/ds-a"),
+    ("GET", "/v1/document/download/x"),
+    ("GET", "/api/v1/datasets/ds-a/%2e%2e/%2e%2e/system/tokens"),
+    ("GET", "//api/v1/datasets"),
+)
 # tests/test_gateway_scopes.py
 from extensions.custom_services.langchain_agent.gateway.policy import DENIED_FAMILIES
+
+
 @pytest.mark.parametrize("method,path", DENIED_FAMILIES)
 def test_denied_family_never_reaches_ragflow(entered, method, path):
     n = len(entered.ragflow_calls)
     r = entered.client.request(method, path, headers={"Origin": "http://testserver"})
-    assert r.status_code == 403 and r.json()["code"] == 403 and r.json()["error"]["code"] == "ROUTE_NOT_ALLOWED"
+    assert (
+        r.status_code == 403
+        and r.json()["code"] == 403
+        and r.json()["error"]["code"] == "ROUTE_NOT_ALLOWED"
+    )
     assert len(entered.ragflow_calls) == n
+
+
 def test_first_request_after_removal_is_denied_even_when_warm(entered):
-    assert entered.client.get("/api/v1/datasets/ds-a/documents").status_code == 200   # warms the directory
-    assert entered.client.get("/api/v1/documents/doc-a").status_code == 200           # warms the 60 s document cache
+    assert (
+        entered.client.get("/api/v1/datasets/ds-a/documents").status_code == 200
+    )  # warms the directory
+    assert (
+        entered.client.get("/api/v1/documents/doc-a").status_code == 200
+    )  # warms the 60 s document cache
     entered.directory.clear()
     r = entered.client.get("/api/v1/documents/doc-a")
     assert r.status_code == 403 and r.json()["error"]["code"] == "OUTSIDE_WORKSPACE"
+
+
 def test_no_session_code(gateway):
     assert gateway.client.get("/api/v1/datasets").json()["error"]["code"] == "NO_SESSION"
+
+
 def test_public_language_has_no_service_key(gateway):
     assert gateway.client.get("/api/v1/language").status_code == 200
     assert "authorization" not in gateway.ragflow_calls[-1].headers
+
+
 def test_language_patch_is_local(entered):
     n = len(entered.ragflow_calls)
-    r = entered.client.patch("/api/v1/users/me", json={"language": "zh-Hans"}, headers={"Origin": "http://testserver"})
+    r = entered.client.patch(
+        "/api/v1/users/me", json={"language": "zh-Hans"}, headers={"Origin": "http://testserver"}
+    )
     assert r.json() == {"code": 0, "data": True} and "am_ui_language=zh" in r.headers["set-cookie"]
     assert len(entered.ragflow_calls) == n
-    r = entered.client.patch("/api/v1/users/me", json={"nickname": "x"}, headers={"Origin": "http://testserver"})
-    assert r.status_code == 403 and r.json()["error"]["code"] == "ROUTE_NOT_ALLOWED" and len(entered.ragflow_calls) == n
+    r = entered.client.patch(
+        "/api/v1/users/me", json={"nickname": "x"}, headers={"Origin": "http://testserver"}
+    )
+    assert (
+        r.status_code == 403
+        and r.json()["error"]["code"] == "ROUTE_NOT_ALLOWED"
+        and len(entered.ragflow_calls) == n
+    )
+
+
 # tests/test_docs_truth.py
-FORBIDDEN = {"docs/usage/platform-deployment.md": ["forwarding only the caller's", "does not inject operator keys",
-                                                   "`RAGFLOW_API_KEY` is optional"],
-             "docs/usage/workspaces-and-annotations.md": ["setting\noperations use the configured RAGFlow service identity",
-                                                          "operations use the configured RAGFlow service identity"],
-             "docs/architecture/component-status.md": ["pass native RAGFlow operations through"],
-             "docs/architecture/ragflow-workspace-route-audit.md": ["passes through by default", "pass through by default"],
-             "extensions/memory/web/guide.html": ["The gateway blocks those global APIs"]}
-REQUIRED = {"docs/usage/platform-deployment.md": ["gateway/policy.py", "returns 403"],
-            "docs/architecture/ragflow-workspace-route-audit.md": ["gateway/policy.py", "ROUTE_NOT_ALLOWED"],
-            "extensions/memory/web/guide.html": ["HTTP 403"]}
-def test_gateway_docs_match_the_deny_by_default_policy(): ...   # no FORBIDDEN phrase present, every REQUIRED phrase present
+FORBIDDEN = {
+    "docs/usage/platform-deployment.md": [
+        "forwarding only the caller's",
+        "does not inject operator keys",
+        "`RAGFLOW_API_KEY` is optional",
+    ],
+    "docs/usage/workspaces-and-annotations.md": [
+        "setting\noperations use the configured RAGFlow service identity",
+        "operations use the configured RAGFlow service identity",
+    ],
+    "docs/architecture/component-status.md": ["pass native RAGFlow operations through"],
+    "docs/architecture/ragflow-workspace-route-audit.md": [
+        "passes through by default",
+        "pass through by default",
+    ],
+    "extensions/memory/web/guide.html": ["The gateway blocks those global APIs"],
+}
+REQUIRED = {
+    "docs/usage/platform-deployment.md": ["gateway/policy.py", "returns 403"],
+    "docs/architecture/ragflow-workspace-route-audit.md": [
+        "gateway/policy.py",
+        "ROUTE_NOT_ALLOWED",
+    ],
+    "extensions/memory/web/guide.html": ["HTTP 403"],
+}
+
+
+def test_gateway_docs_match_the_deny_by_default_policy(): ...  # no FORBIDDEN phrase present, every REQUIRED phrase present
 ```
 
 - [x] **Step 2: Run it to verify it fails**
@@ -549,38 +637,99 @@ Restrictions:
 
 ```python
 SO = {"Origin": "http://testserver"}
+
+
 def test_thumbnails_require_owned_docs(entered):
     assert entered.client.get("/api/v1/thumbnails?doc_ids=doc-x").status_code == 403
-    assert entered.client.get("/api/v1/thumbnails?doc_ids[]=doc-a&doc_ids[]=doc-x").status_code == 403
+    assert (
+        entered.client.get("/api/v1/thumbnails?doc_ids[]=doc-a&doc_ids[]=doc-x").status_code == 403
+    )
     assert entered.client.get("/api/v1/thumbnails?doc_ids=doc-a").status_code == 200
+
+
 def test_retrieval_rejects_foreign_ids(entered):
-    assert entered.client.post("/api/v1/datasets/search", json={"question": "q", "search_id": "foreign"}, headers=SO).status_code == 403
-    assert entered.client.post("/api/v1/chat/mindmap", json={"question": "q", "kb_ids": ["ds-other"]}, headers=SO).status_code == 403
-    assert entered.client.post("/api/v1/datasets/ds-other/search", json={"question": "q"}, headers=SO).status_code == 403
+    assert (
+        entered.client.post(
+            "/api/v1/datasets/search", json={"question": "q", "search_id": "foreign"}, headers=SO
+        ).status_code
+        == 403
+    )
+    assert (
+        entered.client.post(
+            "/api/v1/chat/mindmap", json={"question": "q", "kb_ids": ["ds-other"]}, headers=SO
+        ).status_code
+        == 403
+    )
+    assert (
+        entered.client.post(
+            "/api/v1/datasets/ds-other/search", json={"question": "q"}, headers=SO
+        ).status_code
+        == 403
+    )
+
+
 def test_search_completion_nested_kb_ids_pinned(entered_with_owned_search):
-    r = entered_with_owned_search.client.post("/api/v1/searches/s-a/completion",
-        json={"question": "q", "kb_ids": ["ds-other"], "search_config": {"kb_ids": ["ds-a"]}}, headers=SO)
+    r = entered_with_owned_search.client.post(
+        "/api/v1/searches/s-a/completion",
+        json={"question": "q", "kb_ids": ["ds-other"], "search_config": {"kb_ids": ["ds-a"]}},
+        headers=SO,
+    )
     assert r.status_code == 403
+
+
 def test_dataset_put_drops_name_and_permission(entered):
-    entered.client.put("/api/v1/datasets/ds-a", json={"name": "T", "permission": "team", "description": "d"}, headers=SO)
+    entered.client.put(
+        "/api/v1/datasets/ds-a",
+        json={"name": "T", "permission": "team", "description": "d"},
+        headers=SO,
+    )
     assert json.loads(entered.ragflow_calls[-1].content) == {"description": "d"}
     assert entered.client.put("/api/v1/datasets/ds-a", json=["x"], headers=SO).status_code == 400
+
+
 def test_web_crawl_upload_denied(entered):
-    assert entered.client.post("/api/v1/datasets/ds-a/documents?type=web", data={"url": "http://10.0.0.1"}, headers=SO).status_code == 403
-@pytest.mark.parametrize("method,path", [("GET", "/api/v1/datasets/ds-a/documents/"), ("GET", "/api/v1/Datasets/ds-a"),
-    ("HEAD", "/api/v1/datasets"), ("OPTIONS", "/api/v1/datasets/ds-a")])
+    assert (
+        entered.client.post(
+            "/api/v1/datasets/ds-a/documents?type=web", data={"url": "http://10.0.0.1"}, headers=SO
+        ).status_code
+        == 403
+    )
+
+
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("GET", "/api/v1/datasets/ds-a/documents/"),
+        ("GET", "/api/v1/Datasets/ds-a"),
+        ("HEAD", "/api/v1/datasets"),
+        ("OPTIONS", "/api/v1/datasets/ds-a"),
+    ],
+)
 def test_variants_denied(entered, method, path):
     assert entered.client.request(method, path, headers=SO).status_code == 403
+
+
 @pytest.mark.parametrize("query", ["id=ds-a&id=ds-other", "id[]=ds-other", "id=ds-a&id[]=ds-other"])
 def test_repeated_dataset_id_is_pinned(entered, query):
     entered.client.get(f"/api/v1/datasets?{query}")
     params = entered.ragflow_calls[-1].url.params
     assert params.get_list("id") in ([], ["ds-a"]) and params.get_list("id[]") == []
-@pytest.mark.parametrize("extra", [{"kb_ids": ["ds-other"]}, {"meta": {"kb_id": "ds-other"}},
-                                   {"search_config": {"kb_ids": ["ds-other"]}}])
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"kb_ids": ["ds-other"]},
+        {"meta": {"kb_id": "ds-other"}},
+        {"search_config": {"kb_ids": ["ds-other"]}},
+    ],
+)
 def test_nested_dataset_ids_in_chat_body_denied(entered, extra):
     n = len(entered.ragflow_calls)
-    assert entered.client.post("/api/v1/chats", json={"name": "c", **extra}, headers=SO).status_code == 403
+    assert (
+        entered.client.post("/api/v1/chats", json={"name": "c", **extra}, headers=SO).status_code
+        == 403
+    )
     assert len(entered.ragflow_calls) == n
 ```
 
@@ -640,25 +789,65 @@ Rules:
 
 ```python
 def test_caller_authorization_wins_over_cookie_session(entered):
-    entered.client.post("/memory/tools/recall", json={}, headers={"Authorization": "Bearer key-b", "Origin": "http://testserver"})
+    entered.client.post(
+        "/memory/tools/recall",
+        json={},
+        headers={"Authorization": "Bearer key-b", "Origin": "http://testserver"},
+    )
     assert entered.platform_calls[-1].headers["authorization"] == "Bearer key-b"
+
+
 def test_cookie_key_injected_only_without_header(entered):
     entered.client.post("/memory/tools/recall", json={}, headers={"Origin": "http://testserver"})
     assert entered.platform_calls[-1].headers["authorization"] == "Bearer am-key-a"
-@pytest.mark.parametrize("hdrs", [{"Origin": "http://evil.test"}, {"Sec-Fetch-Site": "same-site"}, {"Sec-Fetch-Site": "cross-site"}])
+
+
+@pytest.mark.parametrize(
+    "hdrs",
+    [
+        {"Origin": "http://evil.test"},
+        {"Sec-Fetch-Site": "same-site"},
+        {"Sec-Fetch-Site": "cross-site"},
+    ],
+)
 def test_cross_origin_cookie_mutation_rejected(entered, hdrs):
     n = len(entered.ragflow_calls)
-    assert entered.client.post("/api/v1/chats", json={}, headers=hdrs).status_code == 403 and len(entered.ragflow_calls) == n
+    assert (
+        entered.client.post("/api/v1/chats", json={}, headers=hdrs).status_code == 403
+        and len(entered.ragflow_calls) == n
+    )
+
+
 def test_cookie_mutation_without_browser_headers_allowed(entered):
     assert entered.client.post("/api/v1/chats", json={"name": "c"}).status_code == 200
+
+
 def test_session_entry_requires_json_and_same_origin(gateway):
     h = {"Authorization": "Bearer am-key-a"}
-    assert gateway.client.post("/workbench/session", content='{"workspace_id":"team_a"}', headers={**h, "Content-Type": "text/plain"}).status_code == 415
-    assert gateway.client.post("/workbench/session", json={"workspace_id": "team_a"}, headers={**h, "Origin": "http://evil.test"}).status_code == 403
+    assert (
+        gateway.client.post(
+            "/workbench/session",
+            content='{"workspace_id":"team_a"}',
+            headers={**h, "Content-Type": "text/plain"},
+        ).status_code
+        == 415
+    )
+    assert (
+        gateway.client.post(
+            "/workbench/session",
+            json={"workspace_id": "team_a"},
+            headers={**h, "Origin": "http://evil.test"},
+        ).status_code
+        == 403
+    )
     assert not gateway.platform_calls
+
+
 def test_cookies_are_strict(entered):
     assert "samesite=strict" in entered.entry_response.headers["set-cookie"].lower()
-    r = entered.client.post("/workbench/language", json={"language": "en"}, headers={"Origin": "http://testserver"})
+    r = entered.client.post(
+        "/workbench/language", json={"language": "en"}, headers={"Origin": "http://testserver"}
+    )
     assert "samesite=strict" in r.headers["set-cookie"].lower()
 ```
 
@@ -786,17 +975,53 @@ STACK, gateway restarted on the new `dist`, browser as bob at `:18081` after ent
 - [x] **Step 1: Write the failing test**
 
 ```python
-EXPECTED_ROUTES = sorted([("POST","/login"),("POST","/refresh"),("GET","/tenant"),("POST","/magic-link"),("POST","/agent"),
-  ("GET","/prompt-templates"),("POST","/prompt-templates"),("PUT","/prompt-templates/{template_id}"),
-  ("DELETE","/prompt-templates/{template_id}"),("POST","/provision-key"),("GET","/keys"),("DELETE","/keys/{key_id}"),
-  ("POST","/teams"),("GET","/teams"),("GET","/teams/{tenant}/members"),("GET","/teams/{tenant}/members"),  # web_admin duplicate
-  ("POST","/teams/{tenant}/members"),("POST","/teams/{tenant}/invites"),("POST","/invites/{invite_id}/accept"),
-  ("POST","/invites/{invite_id}/decline"),("POST","/teams/{tenant}/members/{sub}/role"),("DELETE","/teams/{tenant}/members/{sub}"),
-  ("GET","/teams/{tenant}/retention"),("PUT","/teams/{tenant}/retention"),("POST","/teams/{tenant}/retention"),
-  ("POST","/teams/{tenant}/retention/enforce"),("GET","/a2a/peers"),("GET","/a2a/peers/{peer_id}/skills"),("POST","/a2a/call"),
-  ("GET","/health"),("GET","/ready"),("GET","/memory/tools"),("POST","/memory/tools/{name}"),("GET","/workbench"),("GET","/workbench/{asset}")])
+EXPECTED_ROUTES = sorted(
+    [
+        ("POST", "/login"),
+        ("POST", "/refresh"),
+        ("GET", "/tenant"),
+        ("POST", "/magic-link"),
+        ("POST", "/agent"),
+        ("GET", "/prompt-templates"),
+        ("POST", "/prompt-templates"),
+        ("PUT", "/prompt-templates/{template_id}"),
+        ("DELETE", "/prompt-templates/{template_id}"),
+        ("POST", "/provision-key"),
+        ("GET", "/keys"),
+        ("DELETE", "/keys/{key_id}"),
+        ("POST", "/teams"),
+        ("GET", "/teams"),
+        ("GET", "/teams/{tenant}/members"),
+        ("GET", "/teams/{tenant}/members"),  # web_admin duplicate
+        ("POST", "/teams/{tenant}/members"),
+        ("POST", "/teams/{tenant}/invites"),
+        ("POST", "/invites/{invite_id}/accept"),
+        ("POST", "/invites/{invite_id}/decline"),
+        ("POST", "/teams/{tenant}/members/{sub}/role"),
+        ("DELETE", "/teams/{tenant}/members/{sub}"),
+        ("GET", "/teams/{tenant}/retention"),
+        ("PUT", "/teams/{tenant}/retention"),
+        ("POST", "/teams/{tenant}/retention"),
+        ("POST", "/teams/{tenant}/retention/enforce"),
+        ("GET", "/a2a/peers"),
+        ("GET", "/a2a/peers/{peer_id}/skills"),
+        ("POST", "/a2a/call"),
+        ("GET", "/health"),
+        ("GET", "/ready"),
+        ("GET", "/memory/tools"),
+        ("POST", "/memory/tools/{name}"),
+        ("GET", "/workbench"),
+        ("GET", "/workbench/{asset}"),
+    ]
+)
+
+
 def test_route_table_is_exactly_the_documented_surface():
-    assert _routes(create_app()) == EXPECTED_ROUTES   # (method, path) per APIRoute; excludes /_internal/*, openapi, docs
+    assert (
+        _routes(create_app()) == EXPECTED_ROUTES
+    )  # (method, path) per APIRoute; excludes /_internal/*, openapi, docs
+
+
 def test_app_module_is_under_500_lines():
     assert len(Path(app_module.__file__).read_text().splitlines()) <= 500
 ```
@@ -895,37 +1120,92 @@ Route bindings:
 # teams.create_team / add_member; mint real keys with keymint.mint_key (alice team key tenant_origin="team",
 # alice personal key, bob team key); then DELETE alice's memberships row directly (out-of-band, so this test
 # does not depend on P0-9 revocation) and commit. monkeypatch app_module._db_engine -> QA engine.
-REMOVED_MEMBER_ROUTES = [("GET","/tenant",None),("POST","/agent",{"message":"hi","session_id":SESSION}),
-  ("GET","/prompt-templates",None),("POST","/prompt-templates",{"name":"n","prompt":"p"}),
-  ("PUT","/prompt-templates/"+TID,{"name":"n","prompt":"p"}),("DELETE","/prompt-templates/"+TID,None),
-  ("POST","/provision-key",{}),("GET","/keys",None),("DELETE","/keys/"+KID,None),("POST","/teams",{}),("GET","/teams",None),
-  ("GET","/teams/{team}/members",None),("POST","/teams/{team}/members",{"user_id":"sub-lp-x"}),
-  ("POST","/teams/{team}/invites",{"invitee_sub":"sub-lp-x","role":"member"}),("POST","/invites/"+IID+"/accept",None),
-  ("POST","/invites/"+IID+"/decline",None),("POST","/teams/{team}/members/sub-lp-owner/role",{"role":"member"}),
-  ("DELETE","/teams/{team}/members/sub-lp-owner",None),("GET","/teams/{team}/retention",None),
-  ("POST","/teams/{team}/retention",{"days":30}),("POST","/teams/{team}/retention/enforce",None),
-  ("GET","/a2a/peers",None),("GET","/a2a/peers/p1/skills",None),("POST","/a2a/call",{"peer_id":"p1","action":"a"})]
+REMOVED_MEMBER_ROUTES = [
+    ("GET", "/tenant", None),
+    ("POST", "/agent", {"message": "hi", "session_id": SESSION}),
+    ("GET", "/prompt-templates", None),
+    ("POST", "/prompt-templates", {"name": "n", "prompt": "p"}),
+    ("PUT", "/prompt-templates/" + TID, {"name": "n", "prompt": "p"}),
+    ("DELETE", "/prompt-templates/" + TID, None),
+    ("POST", "/provision-key", {}),
+    ("GET", "/keys", None),
+    ("DELETE", "/keys/" + KID, None),
+    ("POST", "/teams", {}),
+    ("GET", "/teams", None),
+    ("GET", "/teams/{team}/members", None),
+    ("POST", "/teams/{team}/members", {"user_id": "sub-lp-x"}),
+    ("POST", "/teams/{team}/invites", {"invitee_sub": "sub-lp-x", "role": "member"}),
+    ("POST", "/invites/" + IID + "/accept", None),
+    ("POST", "/invites/" + IID + "/decline", None),
+    ("POST", "/teams/{team}/members/sub-lp-owner/role", {"role": "member"}),
+    ("DELETE", "/teams/{team}/members/sub-lp-owner", None),
+    ("GET", "/teams/{team}/retention", None),
+    ("POST", "/teams/{team}/retention", {"days": 30}),
+    ("POST", "/teams/{team}/retention/enforce", None),
+    ("GET", "/a2a/peers", None),
+    ("GET", "/a2a/peers/p1/skills", None),
+    ("POST", "/a2a/call", {"peer_id": "p1", "action": "a"}),
+]
+
+
 @requires_db
 @pytest.mark.parametrize("method,path,body", REMOVED_MEMBER_ROUTES)
-def test_removed_members_team_key_is_not_found_on_every_http_route(removed_alice, method, path, body):
-    r = removed_alice.client.request(method, path.format(team=removed_alice.team), json=body, headers=removed_alice.team_key_headers)
+def test_removed_members_team_key_is_not_found_on_every_http_route(
+    removed_alice, method, path, body
+):
+    r = removed_alice.client.request(
+        method,
+        path.format(team=removed_alice.team),
+        json=body,
+        headers=removed_alice.team_key_headers,
+    )
     assert r.status_code == 404 and "no memory scope for this identity" in r.text
+
+
 @requires_db
-def test_current_member_team_key_runs_agent_and_templates(member_bob):          # positive control
-    assert member_bob.post("/agent", json={"message": "hi", "session_id": SESSION}).json()["tenant_id"] == member_bob.team
-    assert member_bob.post("/prompt-templates", json={"name": "t1", "prompt": "p"}).json()["scope"] == "team"
+def test_current_member_team_key_runs_agent_and_templates(member_bob):  # positive control
+    assert (
+        member_bob.post("/agent", json={"message": "hi", "session_id": SESSION}).json()["tenant_id"]
+        == member_bob.team
+    )
+    assert (
+        member_bob.post("/prompt-templates", json={"name": "t1", "prompt": "p"}).json()["scope"]
+        == "team"
+    )
+
+
 @requires_db
 def test_current_member_team_key_forbidden_on_management(member_bob):
     for m, p in [("GET", "/tenant"), ("GET", "/keys"), ("POST", "/teams")]:
         assert member_bob.request(m, p, json={} if m == "POST" else None).status_code == 403
+
+
 # test_route_table.py (no DB)
-EXEMPT = {"/health","/ready","/login","/refresh","/magic-link","/workbench","/workbench/{asset}","/memory/tools","/memory/tools/{name}"}
+EXEMPT = {
+    "/health",
+    "/ready",
+    "/login",
+    "/refresh",
+    "/magic-link",
+    "/workbench",
+    "/workbench/{asset}",
+    "/memory/tools",
+    "/memory/tools/{name}",
+}
+
+
 def test_every_authenticated_route_depends_on_require_live_principal():
     for route in _api_routes(create_app()):
         if route.path not in EXEMPT:
-            assert require_live_principal in _dependency_calls(route.dependant), route.path   # recursive over sub-dependants
+            assert require_live_principal in _dependency_calls(route.dependant), (
+                route.path
+            )  # recursive over sub-dependants
+
+
 def test_removed_member_table_covers_every_live_route():
     assert {(m, normalize(p)) for m, p, _ in REMOVED_MEMBER_ROUTES} == _live_routes(create_app())
+
+
 def test_each_method_path_registered_once():
     routes = _routes(create_app())
     assert len(routes) == len(set(routes)) and ("PUT", "/teams/{tenant}/retention") not in routes
@@ -1003,12 +1283,20 @@ def test_remove_member_revokes_only_that_members_team_keys(conn):
     team = teams.create_team(conn, display_name="rk", created_by="sub-rk-owner")["tenant"]
     teams.add_member(conn, team=team, user_id="sub-rk-alice", created_by="sub-rk-owner")
     teams.add_member(conn, team=team, user_id="sub-rk-bob", created_by="sub-rk-owner")
-    _, alice_team = keymint.mint_key(conn, sub="sub-rk-alice", tenant=team, user="sub-rk-alice", tenant_origin="team")
-    _, alice_personal = keymint.mint_key(conn, sub="sub-rk-alice", tenant="sub-rk-alice", user="sub-rk-alice")
-    _, bob_team = keymint.mint_key(conn, sub="sub-rk-bob", tenant=team, user="sub-rk-bob", tenant_origin="team")
+    _, alice_team = keymint.mint_key(
+        conn, sub="sub-rk-alice", tenant=team, user="sub-rk-alice", tenant_origin="team"
+    )
+    _, alice_personal = keymint.mint_key(
+        conn, sub="sub-rk-alice", tenant="sub-rk-alice", user="sub-rk-alice"
+    )
+    _, bob_team = keymint.mint_key(
+        conn, sub="sub-rk-bob", tenant=team, user="sub-rk-bob", tenant_origin="team"
+    )
     teams.remove_member(conn, team=team, user_id="sub-rk-alice", actor="sub-rk-owner")
     assert _status(conn, alice_team) == "revoked" and _revoked_at(conn, alice_team) is not None
     assert _status(conn, alice_personal) == "active" and _status(conn, bob_team) == "active"
+
+
 @requires_db
 def test_backfill_revokes_orphans_and_is_idempotent(conn):
     # mint a team key while a member, then DELETE the memberships row directly (pre-0.1.1 removal)
@@ -1016,6 +1304,8 @@ def test_backfill_revokes_orphans_and_is_idempotent(conn):
     assert conn.execute(text(sql)).rowcount >= 1 and _status(conn, orphan) == "revoked"
     assert _status(conn, other_member_key) == "active"
     assert conn.execute(text(sql)).rowcount == 0
+
+
 def test_teams_module_under_500_lines():
     assert len(Path(teams.__file__).read_text().splitlines()) <= 500
 ```

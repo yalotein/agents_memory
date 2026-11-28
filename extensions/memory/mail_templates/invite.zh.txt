@@ -1,9 +1,0 @@
-Subject: 您受邀加入 agents-memory
-
-$inviter 邀请您加入 agents-memory 上的工作区“$team”。
-
-请打开以下链接接受邀请：
-
-$link
-
-如果链接要求您设置密码，它仅可使用一次，$minutes 分钟后失效。

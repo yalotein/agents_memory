@@ -17,13 +17,13 @@ from urllib.parse import urlparse
 import httpx
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import _APP_URL
 
-from extensions.memory._repo_test_support import _APP_URL
-from extensions.memory.ragflow_admin import RagflowAdmin, RagflowAdminError
-from extensions.memory.ragflow_models import model_profile_from_env
-from extensions.memory.ragflow_tenants import RagflowTenants
-from extensions.memory.repo import MemoryRepo
-from extensions.memory.token_vault import TokenVault
+from agents_memory.memory.ragflow_admin import RagflowAdmin, RagflowAdminError
+from agents_memory.memory.ragflow_models import model_profile_from_env
+from agents_memory.memory.ragflow_tenants import RagflowTenants
+from agents_memory.memory.repo import MemoryRepo
+from agents_memory.memory.token_vault import TokenVault
 
 pytestmark = [pytest.mark.e2e, pytest.mark.ragflow]
 
@@ -38,7 +38,10 @@ def live():
         pytest.skip("requires AGENTS_MEMORY_TEST_RAGFLOW_BASE_URL and AGENTS_MEMORY_TEST_QA_DSN")
     if {urlparse(base).hostname, urlparse(admin_url).hostname} - {"localhost", "127.0.0.1"}:
         pytest.fail("mutating RAGFlow tests require a loopback QA API and admin server")
-    email, password = os.environ.get("RAGFLOW_PROVISIONER_EMAIL"), os.environ.get("RAGFLOW_PROVISIONER_PASSWORD")
+    email, password = (
+        os.environ.get("RAGFLOW_PROVISIONER_EMAIL"),
+        os.environ.get("RAGFLOW_PROVISIONER_PASSWORD"),
+    )
     profile = model_profile_from_env()
     if not (email and password and profile):
         pytest.skip("requires the provisioner and an embedding model profile")
@@ -46,11 +49,19 @@ def live():
     engine = sa.create_engine(_APP_URL, connect_args={"options": "-csearch_path=agents_memory"})
     conn = engine.connect()
     outer = conn.begin()
-    tenants = RagflowTenants(MemoryRepo.bound(conn), admin=admin, vault=TokenVault({"k1": os.urandom(32)}, "k1"),
-                             salt=os.urandom(16), api_url=base, profile=profile)
+    tenants = RagflowTenants(
+        MemoryRepo.bound(conn),
+        admin=admin,
+        vault=TokenVault({"k1": os.urandom(32)}, "k1"),
+        salt=os.urandom(16),
+        api_url=base,
+        profile=profile,
+    )
     scope = f"u_live_{uuid.uuid4().hex[:10]}"
     with httpx.Client(base_url=f"{base}/api/v1", timeout=30) as api:
-        yield SimpleNamespace(tenants=tenants, admin=admin, api=api, scope=scope, profile=profile, state={})
+        yield SimpleNamespace(
+            tenants=tenants, admin=admin, api=api, scope=scope, profile=profile, state={}
+        )
     try:
         if tenants.status_of(scope) is not None:
             tenants.retire(scope, delete_user=True)  # no-op once retired
@@ -77,7 +88,11 @@ def test_on_purge_revokes_the_token(live):
     token = live.state["token"]
     live.tenants.on_purge(live.scope)
     row = live.tenants.status_of(live.scope)
-    assert row.status == "retiring" and row.token_sealed is None and live.tenants.token_for(live.scope) is None
+    assert (
+        row.status == "retiring"
+        and row.token_sealed is None
+        and live.tenants.token_for(live.scope) is None
+    )
     me = live.api.get("/users/me", headers={"Authorization": f"Bearer {token}"})
     assert me.json().get("code") != 0
 

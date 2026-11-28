@@ -3,7 +3,7 @@
 This guide is for the operator who runs agents-memory: the person who sets up the database,
 creates the first account and helps people who are locked out. Team owners who only want to
 add people to a team can do that in the Workbench; see
-[Team screen](workspaces-and-annotations.md#team-screen).
+[Members tab](workspaces-and-annotations.md#members-tab).
 
 ## How accounts work
 
@@ -21,22 +21,22 @@ The operator commands are `am admin users` (`create`, `reset-password`, `disable
 the host database (`AGENTS_MEMORY_DSN`), never over HTTP. Load your settings first, the
 usual way: `source scripts/secrets.sh`.
 
-Code: [`extensions/memory/accounts.py`](../../extensions/memory/accounts.py) and
-[`extensions/memory/cli/admin_users.py`](../../extensions/memory/cli/admin_users.py). The
+Code: [`agents_memory/memory/accounts.py`](../../agents_memory/memory/accounts.py) and
+[`agents_memory/memory/cli/admin_users.py`](../../agents_memory/memory/cli/admin_users.py). The
 table comes from migration
-[0014](../../extensions/memory/migrations/0014_native_accounts.sql).
+[0014](../../agents_memory/memory/migrations/0014_native_accounts.sql).
 
 ## Provision the database
 
-Do this once per environment, before `python -m extensions.memory.migrate`. It works on any
-Postgres 13 or newer: plain Postgres, Pigsty, or a managed provider's Postgres used as plain
-Postgres. It creates:
+Do this once per environment, before `python -m agents_memory.memory.migrate`. It works on any
+Postgres 15 or newer (migration 0004 builds an index with `NULLS NOT DISTINCT`): plain Postgres,
+Pigsty, or a managed provider's Postgres used as plain Postgres. It creates:
 
 - the `agents_memory` database and the `agents_memory` schema;
 - the `am_migrate` role, which changes tables (DDL);
 - the `am_app` role, which the application runs as (DML).
 
-Code: [`extensions/memory/provision.py`](../../extensions/memory/provision.py).
+Code: [`agents_memory/memory/provision.py`](../../agents_memory/memory/provision.py).
 
 ```bash
 # Owner DSN: a role with CREATEDB and CREATEROLE (superuser, dbuser_dba, a managed provider's postgres).
@@ -56,8 +56,7 @@ The script prints what it created. On the first run every `created` value is `tr
   database is left as it is.
 - **Warnings.** `warnings` lists `public schema CREATE not revoked (not owner)` when the
   owner role does not own the `public` schema. On Postgres 15+ `PUBLIC` cannot create
-  there anyway. On 13 and 14, ask the schema owner to run
-  `REVOKE CREATE ON SCHEMA public FROM PUBLIC`.
+  there anyway.
 - **Docker.** `deploy/docker-compose.platform.yml` runs the same module as the one-shot
   `provision` service before `migrate`.
 
@@ -99,14 +98,15 @@ am admin users create --email invitee@example.test
 
 Send the link to the person. The printed text says 7 days, but the invite link is in fact
 valid for 14 days (`INVITE_TTL_S` in
-[`accounts.py`](../../extensions/memory/accounts.py)). The person opens the link and sets a
+[`accounts.py`](../../agents_memory/memory/accounts.py)). The person opens the link and sets a
 password, and the account becomes `active`. Behind the scenes this is
 `POST /am/v1/auth/password` with `{token, password}`, which answers 204. A used, expired or
 unknown link answers 400 `TOKEN_INVALID`.
 
 The token is stored only as a sha256 hash and travels in the URL fragment (after `#`), so
-it does not reach server logs. The start of the link is `AM_PUBLIC_URL` (default
-`http://127.0.0.1:18081`).
+it does not reach server logs. The start of the link is `AM_AUTH_LINK_BASE` when set (the
+agents-debate origin, which answers the same `#/auth/*` and `#/password` routes), else
+`AM_PUBLIC_URL` (default `http://127.0.0.1:18081`).
 
 **Print a link when email is not set up.** With no mail backend (`MAIL_BACKEND=none`, the
 default), print a one-time link and pass it on yourself:
@@ -167,13 +167,43 @@ The person sets a password through the link and then signs in under the same `us
 their personal memory and team memberships stay theirs. Only `sk_am_` access keys and
 `ams_` session tokens are accepted as bearer tokens; anything else gets 401.
 
+## Access keys and passwords
+
+- Creating or rotating a key (`POST /am/v1/keys`, `POST /am/v1/keys/{key_id}/rotate`) needs an
+  `ams_` session and the account password in the body (`password`), on every call. A key
+  cannot create keys: it gets 403 `SESSION_REQUIRED` (no `WWW-Authenticate`, so a Workbench
+  signed in with a key stays signed in; the Workbench hides Create and Rotate for a key sign-in).
+  `am keys create` and `am keys rotate <key-id>` use the session `am auth login` saved and ask for the
+  password each time.
+  A wrong password is 401 `INVALID_CREDENTIALS`; it does not end the session. Ten wrong
+  passwords for one account in 15 minutes make these calls answer 429 until the window passes,
+  and the wrong password that reaches the limit also revokes the session that sent it. A call
+  refused because the limit was already reached (by sign-in misses, say) keeps its session.
+- A key may carry an expiry: `expires_days` (1-3650) on create, `--expires-days N` on the
+  CLI. After it the key stops working, and `GET /am/v1/keys?include_revoked=true` lists it as
+  `expired`. Rotation keeps the expiry.
+- A key keeps a shape, its first characters (`key_prefix`) and its last four (`key_last4`),
+  written when it is minted or rotated, and `last_used_at`, written when the key is verified
+  (at most once every five minutes for one key). `GET /am/v1/keys` returns the three. Neither
+  the shape nor the stored hash can rebuild a key. A key minted before migration 0025 shows no
+  shape; its last use is filled the first time it is used.
+- Setting a new password through a reset link revokes every active key of the account
+  (`revoked_reason` `password_reset`), as well as its sessions and open links. Redeeming an
+  invite link revokes no keys.
+- Sign-in allows 10 failed attempts per email and client address in 15 minutes, and 100 per
+  email from any address; past that it answers 429.
+
 ## Team membership
 
-Owners add people to a team in the Workbench ([Team screen](workspaces-and-annotations.md#team-screen)),
+Owners add people to a team in the Workbench ([Members tab](workspaces-and-annotations.md#members-tab)),
 with `POST /am/v1/teams/{team_id}/members`, or with `am teams members add <team-id> <email>`.
 
-- An email with no account becomes a `pending` account, and the person is emailed an invite
-  link (or you print one with `am accounts link <email> --purpose invite`).
+- An email with no account becomes a `pending` account that joins at once (201), and the
+  person is emailed an invite link (or you print one with
+  `am accounts link <email> --purpose invite`).
+- An account that already exists is only invited: the answer is 202 with an `invite_id`, and
+  the person joins when they accept the invite (`POST /am/v1/invites/{invite_id}/accept`, or
+  `am teams invites accept <invite-id>`). Nobody is put into a team without saying yes.
 - An account id that is unknown or disabled, or the email of a disabled account, answers
   404 `USER_NOT_FOUND` (CLI exit 6).
 

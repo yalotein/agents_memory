@@ -84,79 +84,186 @@ git tag -l v0.3.0                               # v0.3.0
 ```python
 # tests/test_aliases_removed.py
 OLD_ROUTES = [  # contract §8 HTTP rows plus the root A2A and memory-tool routes
-    ("POST", "/login"), ("POST", "/refresh"), ("POST", "/magic-link"), ("GET", "/tenant"),
-    ("POST", "/provision-key"), ("GET", "/keys"), ("DELETE", "/keys/k1"), ("GET", "/teams"),
-    ("POST", "/teams"), ("GET", "/teams/team_x/members"), ("POST", "/teams/team_x/members"),
-    ("POST", "/teams/team_x/invites"), ("POST", "/invites/inv_1/accept"),
-    ("POST", "/teams/team_x/members/u1/role"), ("DELETE", "/teams/team_x/members/u1"),
-    ("GET", "/teams/team_x/retention"), ("POST", "/teams/team_x/retention"),
-    ("POST", "/teams/team_x/retention/enforce"), ("GET", "/prompt-templates"),
-    ("POST", "/agent"), ("GET", "/a2a/peers"), ("POST", "/a2a/call"),
-    ("GET", "/memory/tools"), ("POST", "/memory/tools/list_workspaces"),
+    ("POST", "/login"),
+    ("POST", "/refresh"),
+    ("POST", "/magic-link"),
+    ("GET", "/tenant"),
+    ("POST", "/provision-key"),
+    ("GET", "/keys"),
+    ("DELETE", "/keys/k1"),
+    ("GET", "/teams"),
+    ("POST", "/teams"),
+    ("GET", "/teams/team_x/members"),
+    ("POST", "/teams/team_x/members"),
+    ("POST", "/teams/team_x/invites"),
+    ("POST", "/invites/inv_1/accept"),
+    ("POST", "/teams/team_x/members/u1/role"),
+    ("DELETE", "/teams/team_x/members/u1"),
+    ("GET", "/teams/team_x/retention"),
+    ("POST", "/teams/team_x/retention"),
+    ("POST", "/teams/team_x/retention/enforce"),
+    ("GET", "/prompt-templates"),
+    ("POST", "/agent"),
+    ("GET", "/a2a/peers"),
+    ("POST", "/a2a/call"),
+    ("GET", "/memory/tools"),
+    ("POST", "/memory/tools/list_workspaces"),
 ]
+
+
 @pytest.mark.parametrize("method,path", OLD_ROUTES, ids=lambda x: str(x))
 def test_old_root_route_is_gone(platform_client, personal_headers, method, path):
     r = platform_client.request(method, path, json={}, headers=personal_headers)
     assert r.status_code == 404 and "deprecation" not in r.headers and "link" not in r.headers
 
+
 def test_only_v1_health_and_workbench_routes_remain(platform_app):
     paths = {r.path for r in platform_app.routes if isinstance(r, APIRoute)}
-    assert {p for p in paths if not p.startswith("/am/v1/")} <= {"/health", "/ready", "/workbench", "/workbench/{asset}"}
+    assert {p for p in paths if not p.startswith("/am/v1/")} <= {
+        "/health",
+        "/ready",
+        "/workbench",
+        "/workbench/{asset}",
+    }
 
-LEGACY_FIELDS = {"tenant", "tenant_id", "team", "sub", "invitee_sub", "display_name", "response", "recorded_memory_id"}
+
+LEGACY_FIELDS = {
+    "tenant",
+    "tenant_id",
+    "team",
+    "sub",
+    "invitee_sub",
+    "display_name",
+    "response",
+    "recorded_memory_id",
+}
+
+
 def test_openapi_has_no_legacy_field(platform_client):
     spec = platform_client.get("/am/v1/openapi.json").json()
-    assert not (LEGACY_FIELDS & set(_all_property_names(spec)))   # walks components.schemas recursively
+    assert not (
+        LEGACY_FIELDS & set(_all_property_names(spec))
+    )  # walks components.schemas recursively
+
 
 def test_workbench_post_aliases_are_gone(gateway_client, seeded_session_count):
     for path in ("/workbench/session", "/workbench/language"):
-        r = gateway_client.post(path, json={"language": "en"}, headers={"origin": "http://testserver"})
+        r = gateway_client.post(
+            path, json={"language": "en"}, headers={"origin": "http://testserver"}
+        )
         assert r.status_code == 404 and "set-cookie" not in r.headers
     assert seeded_session_count() == 0
 
+
 def test_session_get_has_no_directory(gateway_client, entered):
-    assert set(gateway_client.get("/workbench/session").json()) == {"workspace_id", "workspace_name", "dataset_id", "expires_at", "language"}
+    assert set(gateway_client.get("/workbench/session").json()) == {
+        "workspace_id",
+        "workspace_name",
+        "dataset_id",
+        "expires_at",
+        "language",
+    }
+
 
 def test_legacy_codes_and_alias_warnings_gone():
     assert not hasattr(error_catalog, "LEGACY_CODE")
     assert "legacy_code" not in error_catalog.error_body("STORE_UNAVAILABLE")["error"]["details"]
     assert {"DEPRECATED_NAME", "IGNORED_ARGUMENT"}.isdisjoint(error_catalog.WARNINGS)
 
+
 def test_retention_summary_has_no_legacy_keys(repo, team_with_policy):
     out = retention.enforce_team_retention(repo.engine, team_with_policy, dry_run=True)
-    assert {"purged", "corpus_purged", "corpus_failures", "index_noop", "batches", "index_failures"}.isdisjoint(out)
+    assert {
+        "purged",
+        "corpus_purged",
+        "corpus_failures",
+        "index_noop",
+        "batches",
+        "index_failures",
+    }.isdisjoint(out)
+
 
 # extensions/memory/test_server_schema.py (append)
-DATASET_TOOLS = {"upload_document", "parse_document", "list_documents", "search_documents", "create_annotation", "list_annotations"}
-def _call(srv, name, args): return tool_result(asyncio.run(srv.call_tool(name, args)))
+DATASET_TOOLS = {
+    "upload_document",
+    "parse_document",
+    "list_documents",
+    "search_documents",
+    "create_annotation",
+    "list_annotations",
+}
+
+
+def _call(srv, name, args):
+    return tool_result(asyncio.run(srv.call_tool(name, args)))
+
+
 @pytest.mark.parametrize("arg", ["api_key", "key_alias"])
 def test_credential_argument_rejected(srv, arg):
     err = _call(srv, "list_workspaces", {arg: "sk_am_x"})["error"]
-    assert err["code"] == "VALIDATION_ERROR" and err["details"] == {"field": arg, "reason": "unknown_argument"}
+    assert err["code"] == "VALIDATION_ERROR" and err["details"] == {
+        "field": arg,
+        "reason": "unknown_argument",
+    }
+
+
 @pytest.mark.parametrize("name", sorted(set(TOOL_ORDER) - DATASET_TOOLS))
 def test_dataset_id_rejected_outside_the_six_tools(srv, name):
     assert _call(srv, name, {"dataset_id": "ds_x"})["error"]["details"]["field"] == "dataset_id"
+
+
 def test_dataset_id_still_selects(srv, own_dataset_id):
     out = _call(srv, "list_documents", {"dataset_id": own_dataset_id})
     assert "error" not in out and out["dataset_id"] == own_dataset_id
-@pytest.mark.parametrize("name,args,field", [
-    ("forget", {"memory_id": "m1", "namespace": "default"}, "namespace"),
-    ("list_investigations", {"namespace": "investigation"}, "namespace"),
-    ("record_claim_provenance", {"investigation_id": "i1", "claim": "c", "source": "s"}, "source"),
-    ("search_memory", {"query": "q", "threshold": 0.1}, "threshold"),
-])
+
+
+@pytest.mark.parametrize(
+    "name,args,field",
+    [
+        ("forget", {"memory_id": "m1", "namespace": "default"}, "namespace"),
+        ("list_investigations", {"namespace": "investigation"}, "namespace"),
+        (
+            "record_claim_provenance",
+            {"investigation_id": "i1", "claim": "c", "source": "s"},
+            "source",
+        ),
+        ("search_memory", {"query": "q", "threshold": 0.1}, "threshold"),
+    ],
+)
 def test_old_argument_names_rejected(srv, name, args, field):
     assert _call(srv, name, args)["error"]["details"]["field"] == field
-@pytest.mark.parametrize("old", ["what_have_we_ruled_out", "provenance_for", "recall", "recall_latest",
-    "list_my_memory", "corpus_upload", "corpus_parse", "corpus_documents", "search_corpus",
-    "list_accessible_workspaces", "list_my_teams", "index_projection_stats"])
+
+
+@pytest.mark.parametrize(
+    "old",
+    [
+        "what_have_we_ruled_out",
+        "provenance_for",
+        "recall",
+        "recall_latest",
+        "list_my_memory",
+        "corpus_upload",
+        "corpus_parse",
+        "corpus_documents",
+        "search_corpus",
+        "list_accessible_workspaces",
+        "list_my_teams",
+        "index_projection_stats",
+    ],
+)
 def test_retired_tool_names_unknown(srv, old):
     with pytest.raises(ToolError, match="Unknown tool"):
         asyncio.run(srv.call_tool(old, {}))
     assert [t.name for t in asyncio.run(srv.list_tools())] == list(TOOL_ORDER)
-def test_degraded_flag_gone(srv_ragflow_503):   # P3-1 FakeHttpClient scripted 503 on POST /retrieval
+
+
+def test_degraded_flag_gone(srv_ragflow_503):  # P3-1 FakeHttpClient scripted 503 on POST /retrieval
     out = _call(srv_ragflow_503, "search_documents", {"query": "q"})
-    assert "degraded" not in out and "reason" not in out and out["warnings"][0]["code"] == "RAGFLOW_UNAVAILABLE"
+    assert (
+        "degraded" not in out
+        and "reason" not in out
+        and out["warnings"][0]["code"] == "RAGFLOW_UNAVAILABLE"
+    )
 ```
   `srv` is the env-keyed server fixture P4-3 added to this file. `tool_result` comes from `extensions.memory.verbs`. `platform_client`, `personal_headers`, `gateway_client` and `entered` are the existing fixtures of `tests/test_api_v1.py` and `tests/test_web_gateway_sessions.py`, imported from `tests/conftest.py`.
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_aliases_removed.py extensions/memory/test_server_schema.py -k "old or legacy or only_v1 or workbench_post or directory or credential or dataset_id or retired or degraded or retention_summary"`. Expected:
@@ -214,42 +321,95 @@ def test_degraded_flag_gone(srv_ragflow_503):   # P3-1 FakeHttpClient scripted 5
 ```python
 # tests/test_aliases_removed.py (append)
 def _rc(fn, argv):
-    try: return fn(argv)
-    except SystemExit as e: return e.code
+    try:
+        return fn(argv)
+    except SystemExit as e:
+        return e.code
+
+
 OLD_ARGV = [
-    ["start", "--title", "t"], ["recall", "inv_1"], ["ruled-out", "inv_1"], ["redact-quote"],
-    ["remember", "note"], ["forget", "m1"], ["login"], ["logout"], ["keys", "mint"],
-    ["teams", "add-member", "team_x", "u1"], ["teams", "remove-member", "team_x", "u1"],
-    ["teams", "members", "team_x"], ["teams", "retention", "enforce", "team_x"],
-    ["memory", "recall", "--thread", "t1"], ["investigations", "list", "--team", "team_x"],
-    ["keys", "list", "--local"], ["keys", "create", "--identity", "alice"],
-    ["findings", "add", "inv_1", "--created-by", "alice"], ["keys", "list", "--api-key", "sk_am_x"],
+    ["start", "--title", "t"],
+    ["recall", "inv_1"],
+    ["ruled-out", "inv_1"],
+    ["redact-quote"],
+    ["remember", "note"],
+    ["forget", "m1"],
+    ["login"],
+    ["logout"],
+    ["keys", "mint"],
+    ["teams", "add-member", "team_x", "u1"],
+    ["teams", "remove-member", "team_x", "u1"],
+    ["teams", "members", "team_x"],
+    ["teams", "retention", "enforce", "team_x"],
+    ["memory", "recall", "--thread", "t1"],
+    ["investigations", "list", "--team", "team_x"],
+    ["keys", "list", "--local"],
+    ["keys", "create", "--identity", "alice"],
+    ["findings", "add", "inv_1", "--created-by", "alice"],
+    ["keys", "list", "--api-key", "sk_am_x"],
 ]
+
+
 @pytest.mark.parametrize("argv", OLD_ARGV, ids=" ".join)
 def test_old_cli_spelling_exits_2(argv, capsys):
     assert _rc(cli.main, argv) == 2 and "deprecated" not in capsys.readouterr().err
+
+
 def test_bare_investigations_prints_help(capsys, no_http):
-    assert _rc(cli.main, ["investigations"]) == 0 and capsys.readouterr().out.startswith("usage: am investigations")
+    assert _rc(cli.main, ["investigations"]) == 0 and capsys.readouterr().out.startswith(
+        "usage: am investigations"
+    )
+
+
 def test_bare_module_prints_help():
-    p = subprocess.run([sys.executable, "-m", "extensions.memory"], capture_output=True, text=True, timeout=30)
+    p = subprocess.run(
+        [sys.executable, "-m", "extensions.memory"], capture_output=True, text=True, timeout=30
+    )
     assert p.returncode == 0 and p.stdout.startswith("usage: am")
+
+
 def test_team_keyring_env_is_not_read(tmp_path):
-    ring = _ring(tmp_path, {"team_x": "sk_am_t"})   # helper from test_cli_profiles.py
-    cred = cli_auth.resolve_credential(cli_auth_args([]), {"AGENTS_MEMORY_TEAM_KEYRING": str(ring),
-                                       "AGENTS_MEMORY_KEY_ALIAS": "team_x"}, cli_auth.load_profile("default"))
+    ring = _ring(tmp_path, {"team_x": "sk_am_t"})  # helper from test_cli_profiles.py
+    cred = cli_auth.resolve_credential(
+        cli_auth_args([]),
+        {"AGENTS_MEMORY_TEAM_KEYRING": str(ring), "AGENTS_MEMORY_KEY_ALIAS": "team_x"},
+        cli_auth.load_profile("default"),
+    )
     assert cred is None or cred.source != "keyring"
-@pytest.mark.parametrize("argv", [["recall-memories"], ["corpus-upload", "f.txt"], ["search-corpus", "--query", "q"],
-    ["annotation-list"], ["prompts-list"], ["ruled-out", "inv_1"], ["list-workspaces", "--api-key", "sk_am_x"],
-    ["list-ruled-out", "--investigation-id", "i1", "--dataset-id", "ds_x"]], ids=" ".join)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["recall-memories"],
+        ["corpus-upload", "f.txt"],
+        ["search-corpus", "--query", "q"],
+        ["annotation-list"],
+        ["prompts-list"],
+        ["ruled-out", "inv_1"],
+        ["list-workspaces", "--api-key", "sk_am_x"],
+        ["list-ruled-out", "--investigation-id", "i1", "--dataset-id", "ds_x"],
+    ],
+    ids=" ".join,
+)
 def test_old_skill_spelling_exits_2(argv):
     assert _rc(memory_client.main, argv) == 2
+
+
 def test_skill_dataset_selector_parses():
-    ns = memory_client.build_parser().parse_args(["search-documents", "--query", "q", "--dataset-id", "ds_1"])
+    ns = memory_client.build_parser().parse_args(
+        ["search-documents", "--query", "q", "--dataset-id", "ds_1"]
+    )
     assert ns.dataset_id == "ds_1"
+
+
 def test_registry_and_docs_have_no_aliases():
     assert "aliases" not in {f.name for f in dataclasses.fields(Verb)}
     assert "Deprecated names" not in render_parity_matrix()
-    assert not re.search(r"\b(recall-memories|corpus-upload|search-corpus|annotation-create|prompts-list|list_my_teams)\b", SKILL_MD.read_text())
+    assert not re.search(
+        r"\b(recall-memories|corpus-upload|search-corpus|annotation-create|prompts-list|list_my_teams)\b",
+        SKILL_MD.read_text(),
+    )
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_aliases_removed.py -k "cli or bare or keyring or skill or registry"`. Expected:
   - `assert 0 == 2` on every `OLD_ARGV` row, because the rewrite succeeds and prints a deprecation line
@@ -302,19 +462,37 @@ def test_registry_and_docs_have_no_aliases():
 - [x] **Step 1: Write the failing test**
 ```python
 # tests/test_repository_layout.py (append)
-OLD = "custom" + "_services"          # split so this file is not a git-grep hit
-HISTORICAL = [":!docs/changelogs", ":!docs/review", ":!docs/plans", ":!docs/issues", ":!docs/learning", ":!docs/usage/20*"]
+OLD = "custom" + "_services"  # split so this file is not a git-grep hit
+HISTORICAL = [
+    ":!docs/changelogs",
+    ":!docs/review",
+    ":!docs/plans",
+    ":!docs/issues",
+    ":!docs/learning",
+    ":!docs/usage/20*",
+]
+
+
 def test_platform_package_moved_without_facade():
-    assert (ROOT / "extensions/platform/app.py").is_file() and (ROOT / "extensions/platform/gateway/app.py").is_file()
+    assert (ROOT / "extensions/platform/app.py").is_file() and (
+        ROOT / "extensions/platform/gateway/app.py"
+    ).is_file()
     assert not (ROOT / "extensions" / OLD).exists()
     assert not list((ROOT / "extensions/platform").glob("web_gateway*.py"))
     assert importlib.util.find_spec(f"extensions.{OLD}") is None
+
+
 def test_no_live_reference_to_the_old_package():
-    out = subprocess.run(["git", "grep", "-l", OLD, "--", ".", *HISTORICAL], cwd=ROOT, capture_output=True, text=True).stdout
+    out = subprocess.run(
+        ["git", "grep", "-l", OLD, "--", ".", *HISTORICAL], cwd=ROOT, capture_output=True, text=True
+    ).stdout
     assert out == ""
+
+
 def test_stdlib_platform_is_not_shadowed():
     import extensions.platform  # noqa: F401
     import platform
+
     assert Path(platform.__file__).parent == Path(sysconfig.get_paths()["stdlib"])
 ```
 - [x] **Step 2: Run it to verify it fails.** First record the baseline on the P13-2 commit:

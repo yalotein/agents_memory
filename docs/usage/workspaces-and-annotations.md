@@ -9,7 +9,7 @@ and the HTTP API.
 
 | Term | Meaning |
 | --- | --- |
-| **Workbench** | The agents-memory web app at `/workbench`. It has the screens Sign in, Workspaces, Team, Annotations, Memory and Access keys, in English and Chinese, light and dark. |
+| **Workbench** | The agents-memory web app at `/workbench`. It has the screens Sign in, Workspaces, a workspace home (Members, Memory, Documents, Access keys), Annotations and Access keys, in English and Chinese, light and dark. |
 | **Workspace** | Where your documents, notes and memories live. Everyone has a *personal* workspace, and each team has one *team* workspace. |
 | **Team** | A group of accounts that share a team workspace. Each member is an *owner* or a *member*; owners manage the team. |
 | **Dataset** | A collection of documents inside a workspace. RAGFlow parses and searches the documents in a dataset. |
@@ -51,27 +51,60 @@ What happens behind the scenes: the app calls `POST /am/v1/auth/session`, hands 
 session token to `PUT /workbench/session`, and then forgets it. Sign out calls
 `DELETE /workbench/session`, which also revokes the session token.
 
+## The app bar, the look and the keyboard
+
+The app bar is one row: the wordmark, the workspace switcher, the four areas (Workspaces,
+Annotations, Memory, Access keys) and the account menu. The account menu holds your email,
+**Language**, **Theme** (Light, Dark or System; a new browser starts on System, and System
+with no preference is dark), **Guide** and **Sign out**. The theme is stored per browser
+under the key RAGFlow uses, so both apps match. On a phone (768 px wide and less) the four
+areas move to a bar at the bottom and table rows become stacked cards.
+
+The look is the shared design of agents-memory and agents-debate: the tokens in
+`agents_memory/memory/web/tokens.css` (a byte copy of the debate design's file, checked by
+`scripts/design/contrast_check.py` and `tests/test_workbench_tokens.py`), square corners,
+2 px borders, hard shadows, Space Grotesk and Inter served from `/workbench/fonts/`. Each
+screen has one main (red) button. An error is never only a colour: it is a block with an
+octagon icon and the word **Error** (错误). Destructive buttons are outlined, with an icon.
+After a create, delete or save the same message appears at the top right; a success
+message leaves after 5 seconds and an error stays until you close it.
+
+Keyboard: **Skip to content** is the first stop and moves to the page heading. Every control
+shows a 2 px focus outline. After you follow a link, focus moves to the new page's heading
+(an opened investigation focuses its title); tabs are plain links. The account menu closes
+on Escape or when focus leaves it.
+
 ## Workspaces screen
 
 This screen shows one card per workspace, with your personal workspace first. Each card
-shows the workspace name, its kind (personal or team), your role, the member count (for
-teams), whether its dataset exists yet, and how many datasets it has.
+shows the workspace name as a link, its kind and your role as tags, the member count (for
+teams) and how many datasets it has.
 
-- **Open** enters the workspace. On the first visit the gateway prepares the workspace's
-  RAGFlow dataset (or answers 503 `RAGFLOW_UNAVAILABLE` if RAGFlow cannot be reached). The
-  browser then opens RAGFlow's own dataset page, on the same address.
-- **Datasets…** lists the workspace's datasets. See [Datasets](#datasets).
-- **Manage team** (team cards only) opens the Team screen.
-- **Create team** asks for a name. You become the new team's owner.
-
-Switching to another workspace reuses your signed-in session and rotates the session cookie.
+- The workspace name opens the **workspace home** (`#/w/<workspace>`).
+- **Create team** asks for a name. You become the new team's owner, and its **Members** tab
+  opens with the **Add member** field focused.
 
 **Without the gateway.** The platform also serves the Workbench on its own port
 (`:8009/workbench`). There you sign in with a personal access key, which is kept only in
-the tab's memory. The cards have no **Open** button, because opening a workspace in
-RAGFlow needs the gateway; a note on the screen says so.
+the tab's memory. The **Documents** tab has no **Open documents in RAGFlow** button,
+because opening RAGFlow needs the gateway; a note on the screen says so.
 
-## Team screen
+## Workspace home
+
+The home shows the workspace name, its kind and your role, and the tabs **Members** (team
+workspaces only), **Memory**, **Documents** (when RAGFlow is set up) and **Access keys**. It
+opens on Members for a team and on Memory for your personal workspace. The workspace
+switcher in the app bar moves you to the same tab of the workspace you pick. The older
+address `#/teams/<id>` opens the team's Members tab.
+
+**Documents** lists the workspace's datasets (see [Datasets](#datasets)) and links to the
+Annotations screen. **Open documents in RAGFlow** enters the workspace with that dataset
+open in RAGFlow. On the first visit the gateway prepares the workspace's RAGFlow dataset (or
+answers 503 `RAGFLOW_UNAVAILABLE` if RAGFlow cannot be reached). The browser then opens
+RAGFlow's own dataset page, on the same address. Opening reuses your signed-in session and
+rotates the session cookie.
+
+## Members tab
 
 The roster lists each member by email (or account ID), their role and when they were
 added. Your own row says "(you)". Every member can see the roster and the retention
@@ -79,7 +112,7 @@ policy. The actions are:
 
 | Action | Who | What it does |
 | --- | --- | --- |
-| **Add member** | Owners | Type an email. An existing account joins at once. An unknown email becomes a *pending* account, shown with a **Pending** badge, and gets an email with a set-password link. **Details** shows an Account ID field for adding someone by id. |
+| **Add member** | Owners | Type an email. An existing account is asked to join and becomes a member once it accepts. An unknown email becomes a *pending* account, shown with a **Pending** badge, and gets an email with a set-password link. **Details** shows an Account ID field for adding someone by id. |
 | **Role** | Owners | Choosing Owner on another member's row transfers ownership after a confirmation, and you become a member. Choosing Member on another owner demotes them. |
 | **Remove…** | Owners | Asks for confirmation, then removes the member at once. Their pinned keys for this team are revoked in the same step. If they are added back later, they create new keys. |
 | **Leave team** | You (your own row only) | The last owner cannot leave (409 `LAST_OWNER`). Transfer ownership first. |
@@ -89,7 +122,7 @@ policy. The actions are:
 If email is not set up (`MAIL_BACKEND=none`), print the new member's set-password link with
 `am --profile local accounts link <email> --purpose reset` and send it to them yourself.
 
-The Workspaces and Team screens reload every 20 seconds, and when the tab becomes visible
+The Workspaces screen and the Members tab reload every 20 seconds, and when the tab becomes visible
 again. They do not reload while a dialog is open or while you are typing in a form. A
 member who is removed loses the team card on the next reload.
 
@@ -98,10 +131,9 @@ member who is removed loses the team card on the next reload.
 A workspace holds one **default** dataset plus up to 19 **named** datasets: at most 20
 datasets per workspace, the default included.
 
-**In the Workbench.** Click **Datasets…** on a workspace card. The dialog lists the
-datasets, each with **Open**, which enters the workspace with that dataset open in RAGFlow.
-Owners also see **Create dataset**, **Rename** and **Delete dataset…** (type the name to
-confirm). On the **Annotations** screen, a dataset select ("All datasets" or one dataset)
+**In the Workbench.** The **Documents** tab of the workspace home lists the datasets, each
+with **Open documents in RAGFlow**. Owners also see **Create dataset**, **Rename** and
+**Delete dataset…** (type the name to confirm). On the **Annotations** screen, a dataset select ("All datasets" or one dataset)
 limits the document list, the annotations shown and new annotations to that choice.
 
 **The default dataset** is created the first time the workspace touches a document. It is
@@ -188,9 +220,15 @@ Known limits:
 
 ## Annotations, Memory and Access keys screens
 
-The Annotations and Memory screens work in the workspace chosen in the select at the top of
-the screen. It starts at your session's workspace (or your personal one). Changing it does
+The Annotations and Memory screens work in the workspace chosen in the workspace switcher
+in the app bar. It starts at your session's workspace (or your personal one). Changing it does
 not change your gateway session or the workspace open in RAGFlow.
+
+The address holds what you look at, so a reload or a shared link opens the same view:
+`#/w/<workspace>/annotations?dataset=<id>&document=<id>`, `#/w/<workspace>/memory/notes`
+with the filters, `#/w/<workspace>/memory/investigations` and
+`#/w/<workspace>/memory/investigations/<id>`. The short forms `#/annotations` and `#/memory`
+open the current workspace.
 
 **Annotations.** Pick a document from the list of the workspace's documents (by file name,
 the first 100). The screen then lists the annotations on that document; with no documents,
@@ -205,23 +243,39 @@ No field asks for an id or for JSON. **Delete…** appears on your own annotatio
 a team owner, on every team-visible annotation. It asks for confirmation, and the message
 afterwards names the annotation that was deleted.
 
-**Memory.** This screen shows what you and your agents have recorded.
+**Memory.** This screen shows what you and your agents have recorded. Notes and the
+investigations list reload every 20 seconds; an opened investigation loads once (each load
+reruns recall). The screen says when it last loaded.
 
-- The **Notes** tab lists your notes from all threads, newest 20 first. The search box
-  matches any part of the note text, so it works even while RAGFlow is down. **Add note**
-  takes the text and a kind. **Delete…** on a row removes the content and keeps an audit
-  record. Rows do not show an author, so **Delete…** appears on every row; the server
-  decides who may delete (the author, or a team owner) and shows its message if it refuses.
-- The **Investigations** tab is read-only. Agents record investigations; choosing one shows
-  its findings (decided or open), the directions ruled out, and a summary of the sources.
+- The **Notes** tab lists your notes from all threads, newest first, and says how many of
+  how many it shows; **Load more** adds 20 rows, up to 200. Filters: the search box (any
+  part of the note text, so it works even while RAGFlow is down), the kind and the thread.
+  Each row shows the thread and the tags. **Add note** takes the text and a kind.
+  **Delete…** removes the content and keeps an audit record. It appears on your own notes
+  and, for a team owner, on every note in the team workspace: the same rule the server uses.
+- The **Investigations** tab is read-only and pages by 20. Agents record investigations;
+  opening one shows **What matters now**, **Still open**, **Decided** and **Ruled out** (with
+  its date). Under each claim are its sources: whether the source supports, contradicts or
+  leaves the claim uncertain, the source title, where in the source, and the quote. A source
+  sits under a claim only when its claim text is the same (case and spacing aside); every
+  other source is under **Other sources**. **Summary of reasons** comes last.
+  When the summary had to leave items out, the screen says how many, and it says when only
+  the newest findings or ruled-out directions could be read.
 
-**Access keys.** A table of your keys shows the name, pinned workspace and creation time,
-with **Rotate** and **Revoke…** on each row (both ask first). **Create key…** asks for a
-name (required) and a workspace to pin to ("Not pinned" is first; only team workspaces can
-be pinned). The new key, or the replacement after **Rotate**, is shown once in a read-only
-field with **Copy**. It stays until you press **Saved it**. **Details** shows your account
+**Access keys.** A table of your keys shows the name, pinned workspace, creation time and
+expiry, with **Rotate** and **Revoke…** on each row (both ask first; **Revoke…** asks you to
+type the key's name). **Create key…** asks for a name (required), a workspace to pin to
+("Not pinned" is first; only team workspaces can be pinned; from a team's home it starts on
+that team) and an expiry (Never, 30, 90 or 365 days). Create and Rotate ask for your
+password every time; a browser signed in with an access key cannot create or rotate keys,
+so it shows neither button. The new key, or the replacement after **Rotate**, is shown once
+in a dialog with **Copy** (where the browser refuses, the key is selected and the button
+says to copy it by hand). Under it are a ready-to-paste `am` line and a
+`claude mcp add` line; both read the key from `AGENTS_MEMORY_API_KEY`, so the key itself is
+never in them, nor in Claude Code's saved config (it expands the variable when it connects). The dialog closes only on **I saved it**: Escape does not close it, and
+navigation and a language change wait until it is closed. **Details** shows your account
 ID with **Copy**. Keys are for agents, the MCP server and the CLI; people sign in with
-email.
+email. The same screen is the **Access keys** tab of a workspace home.
 
 **Not in the Workbench, on purpose.** There is no tool console, and no agent, A2A
 (agent-to-agent) or prompt-template screen. Agents use the MCP tools, the Skill or the CLI
@@ -300,7 +354,7 @@ Agents choose a workspace per call; the server checks team membership on every r
 - **Which key to use.** A team key stays limited to its own team. Use a personal key to
   choose among your personal workspace and the teams you belong to.
 - **CLI.** `am workspaces list` shows the same directory. The global `--workspace <id>` flag
-  (or `AM_WORKSPACE`) fills in `workspace_id` on every data command, for example
+  (or `AGENTS_MEMORY_WORKSPACE_ID`) fills in `workspace_id` on every data command, for example
   `am --workspace <team-id> documents search coupling` or
   `am annotations list --workspace <team-id>`.
 - **Agent chat route.** `POST /am/v1/agent/messages` takes the same selector. A personal
@@ -336,19 +390,22 @@ Annotations are stored in Postgres, so what works depends on the operation:
   dataset never hides annotations: each row keeps its `dataset_id` for information, not as
   a filter.
 - Creating needs RAGFlow to confirm that the document exists in the workspace dataset. An
-  unknown document returns `NOT_FOUND`. When RAGFlow cannot be reached, the call returns
-  `degraded: true` and saves nothing. A workspace with no documents dataset returns
-  `NOT_FOUND`; creating an annotation never creates a dataset.
+  unknown document returns `NOT_FOUND`. When RAGFlow is not configured or cannot be reached,
+  the call keeps its success shape with a `RAGFLOW_UNCONFIGURED` or `RAGFLOW_UNAVAILABLE`
+  warning, and saves nothing: check `warnings`, as for the
+  [document tools](corpus-file-ingest.md#when-the-index-cannot-be-reached-all-four-tools). A
+  workspace with no documents dataset returns `NOT_FOUND`; creating an annotation never creates
+  a dataset.
 
 With the Skill:
 
 ```sh
-python extensions/claude-code-skills/agents-memory/memory_client.py list-workspaces
-python extensions/claude-code-skills/agents-memory/memory_client.py create-annotation \
+python agents_memory/claude-code-skills/agents-memory/memory_client.py list-workspaces
+python agents_memory/claude-code-skills/agents-memory/memory_client.py create-annotation \
   --workspace-id team_<id> --document-id <document-id> \
   --quote "selected text" --body "why this matters" \
   --locator '{"page": 2, "start_offset": 15, "end_offset": 28}'
-python extensions/claude-code-skills/agents-memory/memory_client.py list-annotations \
+python agents_memory/claude-code-skills/agents-memory/memory_client.py list-annotations \
   --workspace-id team_<id> --document-id <document-id>
 ```
 

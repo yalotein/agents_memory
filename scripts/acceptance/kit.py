@@ -11,6 +11,7 @@ import json as _json
 import os
 import re
 import secrets as _secrets
+import subprocess
 import sys
 import time
 from collections.abc import Iterable, Mapping
@@ -24,8 +25,12 @@ from sqlalchemy.engine import make_url
 
 ROOT = Path(__file__).resolve().parents[2]
 PERSONA_RE = re.compile(r"^acc\.[0-9a-f]{12}\.(owner|member|removed|outsider)$")
-TEAM_RE = re.compile(r"^team_[0-9a-f]{32}$")  # never a personal tenant, so a missing team row sweeps nothing foreign
-DATASET_ROW_RE = re.compile(r"^(team_[0-9a-f]{32})::ds::[0-9a-f]{12}$")  # a named scope_datasets key (0017)
+TEAM_RE = re.compile(
+    r"^team_[0-9a-f]{32}$"
+)  # never a personal tenant, so a missing team row sweeps nothing foreign
+DATASET_ROW_RE = re.compile(
+    r"^(team_[0-9a-f]{32})::ds::[0-9a-f]{12}$"
+)  # a named scope_datasets key (0017)
 SECRET_NAME_RE = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|DSN")
 REDACTION_PATTERNS = {
     "am_key": re.compile(r"sk_am_[A-Za-z0-9_-]{16,}"),
@@ -62,7 +67,9 @@ class Budget:
         self._held = max(0, self._held - held)
         self._calls += int(usage.get("model_calls", 0))
         if "prompt_tokens" in usage or "completion_tokens" in usage:
-            self._tokens += int(usage.get("prompt_tokens", 0)) + int(usage.get("completion_tokens", 0))
+            self._tokens += int(usage.get("prompt_tokens", 0)) + int(
+                usage.get("completion_tokens", 0)
+            )
         else:
             self._tokens += missing_tokens
 
@@ -73,6 +80,14 @@ class Budget:
     @property
     def used(self) -> dict[str, int]:
         return {"model_calls": self._calls, "tokens": self._tokens}
+
+
+def started_at(pid: int) -> str:
+    """The process start time as ``ps`` prints it; empty when the pid is gone."""
+    out = subprocess.run(
+        ["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, check=False
+    )
+    return out.stdout.strip()
 
 
 def _write_private(path: Path, text: str) -> None:
@@ -95,17 +110,35 @@ class Registry:
         self._data = data
 
     @classmethod
-    def open(cls, run_dir: Path, nonce: str) -> Registry:
+    def open(cls, run_dir: Path, nonce: str, *, runner: int | None = None) -> Registry:
+        """The run's registry; a new one records ``runner`` (the runner's pid) and its start time."""
         path = Path(run_dir) / "registry.json"
         if path.exists():
             data = _json.loads(path.read_text())
             if data.get("nonce") != nonce:
                 raise ForeignTenant("registry.json belongs to another run")
             return cls(path, data)
-        reg = cls(path, {"nonce": nonce, "users": [], "teams": [], "documents": [], "content_ids": [],
-                         "processes": [], "dataset_rows": []})
+        reg = cls(
+            path,
+            {
+                "nonce": nonce,
+                "users": [],
+                "teams": [],
+                "documents": [],
+                "content_ids": [],
+                "processes": [],
+                "dataset_rows": [],
+            },
+        )
+        if runner is not None:
+            reg._data["runner"] = {"pid": runner, "started": started_at(runner)}
         reg._save()
         return reg
+
+    def running(self) -> bool:
+        """True while the process that started this run is still alive (same pid, same start time)."""
+        runner = self._data.get("runner") or {}
+        return bool(runner.get("started")) and started_at(runner["pid"]) == runner["started"]
 
     def _save(self) -> None:
         _write_private(self.path, _json.dumps(self._data, sort_keys=True))
@@ -140,8 +173,17 @@ class Registry:
 
     def add_process(self, name: str, pid: int, started: str) -> None:
         """A child this run started; ``started`` (``ps -o lstart``) guards against pid reuse."""
-        self._data.setdefault("processes", []).append({"name": name, "pid": pid, "started": started})
+        self._data.setdefault("processes", []).append(
+            {"name": name, "pid": pid, "started": started}
+        )
         self._save()
+
+    def add_ragflow_user(self, user_id: str) -> None:
+        """A retired tenant's RAGFlow user, so residue can look for its ``ragflow_<user id>`` index."""
+        self._add("ragflow_users", user_id)
+
+    def ragflow_users(self) -> list[str]:
+        return list(self._data.get("ragflow_users", []))
 
     def processes(self) -> list[dict]:
         return list(self._data.get("processes", []))
@@ -174,6 +216,9 @@ class Ctx:
     registry: Registry
     secrets: set[str] = field(default_factory=set)
     checks: list[dict] = field(default_factory=list)
+    request_ids: list[str] = field(
+        default_factory=list
+    )  # every platform answer's id, in order (release.faults)
 
     @classmethod
     def new(cls, *, evidence_dir: Path, budget: Budget) -> Ctx:
@@ -184,7 +229,9 @@ class Ctx:
         run_dir = evidence_dir / run_id
         run_dir.mkdir(mode=0o700)
         os.chmod(run_dir, 0o700)
-        return cls(nonce, run_id, run_dir, budget, Registry.open(run_dir, nonce))
+        return cls(
+            nonce, run_id, run_dir, budget, Registry.open(run_dir, nonce, runner=os.getpid())
+        )
 
 
 def check(ctx: Ctx, check_id: str, ok: bool, **facts: int | str | bool) -> bool:
@@ -195,7 +242,7 @@ def check(ctx: Ctx, check_id: str, ok: bool, **facts: int | str | bool) -> bool:
 
 def envelope_problems(status: int, body: Mapping, *, code: str, status_expected: int) -> list[str]:
     """Differences between a response and the catalog error envelope for ``code``."""
-    from extensions.memory.error_catalog import CATALOG
+    from agents_memory.memory.error_catalog import CATALOG
 
     problems = []
     if status != status_expected:
@@ -219,20 +266,44 @@ def envelope_problems(status: int, body: Mapping, *, code: str, status_expected:
     return problems
 
 
-def http(ctx: Ctx, method: str, url: str, *, bearer: str | None = None, cookies: Mapping | None = None,
-         json: Any = None, headers: Mapping | None = None) -> httpx.Response:
+def http(
+    ctx: Ctx,
+    method: str,
+    url: str,
+    *,
+    bearer: str | None = None,
+    cookies: Mapping | None = None,
+    json: Any = None,
+    headers: Mapping | None = None,
+) -> httpx.Response:
     """One request; retries once on a platform-limiter 429 (Retry-After <= 5), never on /am/v1/auth/*."""
     hdrs = dict(headers or {})
     if bearer:
         hdrs["Authorization"] = f"Bearer {bearer}"
     for attempt in (0, 1):
-        resp = httpx.request(method, url, headers=hdrs, cookies=dict(cookies or {}), json=json, timeout=60)
+        resp = httpx.request(
+            method, url, headers=hdrs, cookies=dict(cookies or {}), json=json, timeout=60
+        )
+        saw(ctx, resp.headers.get("X-Request-ID"))
         retry_after = resp.headers.get("Retry-After", "")
-        if (attempt or resp.status_code != 429 or "/am/v1/auth/" in url
-                or not retry_after.isdigit() or int(retry_after) > 5):
+        if (
+            attempt
+            or resp.status_code != 429
+            or "/am/v1/auth/" in url
+            or not retry_after.isdigit()
+            or int(retry_after) > 5
+        ):
             return resp
         time.sleep(int(retry_after))
     return resp
+
+
+def saw(ctx: Ctx, request_id: Any) -> None:
+    """Note a request id the platform answered with, so a provider fault it logged counts for the scenario."""
+    if (
+        isinstance(request_id, str) and request_id and request_id != "-"
+    ):  # "-": logged outside any request
+        ctx.request_ids.append(request_id)
 
 
 def secret_values_from(env: Mapping[str, str]) -> set[str]:
@@ -254,7 +325,9 @@ def redaction_hits(path: Path, secret_values: Iterable[str]) -> list[dict]:
             continue
         text = f.read_text(errors="replace")
         for kind, pattern in REDACTION_PATTERNS.items():
-            hits += [{"kind": kind, "file": f.name, "offset": m.start()} for m in pattern.finditer(text)]
+            hits += [
+                {"kind": kind, "file": f.name, "offset": m.start()} for m in pattern.finditer(text)
+            ]
         for value in values:
             at = text.find(value)
             if at >= 0:
@@ -262,18 +335,32 @@ def redaction_hits(path: Path, secret_values: Iterable[str]) -> list[dict]:
     return hits
 
 
-def write_evidence(ctx: Ctx, *, residue: dict[str, int], scenarios: dict[str, dict]) -> Path:
+def write_evidence(
+    ctx: Ctx, *, residue: dict[str, int], scenarios: dict[str, dict], kept: bool = False
+) -> Path:
     """Write ``<run_dir>/evidence.json`` (0600) and point ``<evidence_dir>/latest`` at the run."""
     path = ctx.run_dir / "evidence.json"
     budget = ctx.budget
-    _write_private(path, _json.dumps({
-        "run_id": ctx.run_id,
-        "budget": {"used": budget.used, "max_model_calls": budget.max_model_calls,
-                   "max_tokens": budget.max_tokens, "exhausted": budget.exhausted},
-        "residue": residue,
-        "scenarios": scenarios,
-        "checks": ctx.checks,
-    }, indent=2, sort_keys=True))
+    _write_private(
+        path,
+        _json.dumps(
+            {
+                "run_id": ctx.run_id,
+                "budget": {
+                    "used": budget.used,
+                    "max_model_calls": budget.max_model_calls,
+                    "max_tokens": budget.max_tokens,
+                    "exhausted": budget.exhausted,
+                },
+                "residue": residue,
+                "kept": kept,
+                "scenarios": scenarios,
+                "checks": ctx.checks,
+            },
+            indent=2,
+            sort_keys=True,
+        ),
+    )
     latest = ctx.run_dir.parent / "latest"
     tmp = ctx.run_dir.parent / f".latest-{ctx.nonce}"
     if tmp.is_symlink():

@@ -20,8 +20,12 @@ from scripts.platform_deploy import (
 )
 
 # Placeholders only: the preflight checks presence, never the values (P10-12).
-TENANCY = {"AM_RAGFLOW_TOKEN_KEYS": "k1:placeholder", "AM_RAGFLOW_TENANT_SALT": "placeholder",
-           "RAGFLOW_PROVISIONER_EMAIL": "prov@example.invalid", "RAGFLOW_PROVISIONER_PASSWORD": "placeholder"}
+TENANCY = {
+    "AM_RAGFLOW_TOKEN_KEYS": "k1:placeholder",
+    "AM_RAGFLOW_TENANT_SALT": "placeholder",
+    "RAGFLOW_PROVISIONER_EMAIL": "prov@example.invalid",
+    "RAGFLOW_PROVISIONER_PASSWORD": "placeholder",
+}
 TENANCY_ENV = "".join(f"{k}={v}\n" for k, v in TENANCY.items())
 
 
@@ -51,9 +55,7 @@ def test_up_waits_for_healthy_services_and_uses_isolated_project(tmp_path, monke
     monkeypatch.setattr(platform_deploy, "compose_version", lambda: (2, 29, 7))
     assert platform_deploy.main() == 0
     assert "isolated-qa" in observed["command"]
-    assert observed["command"][-6:] == [
-        "up", "-d", "--build", "--wait", "--wait-timeout", "180"
-    ]
+    assert observed["command"][-6:] == ["up", "-d", "--build", "--wait", "--wait-timeout", "180"]
 
 
 def test_ragflow_network_override_is_opt_in(tmp_path, monkeypatch):
@@ -73,7 +75,9 @@ def test_ragflow_network_override_is_opt_in(tmp_path, monkeypatch):
     monkeypatch.setattr(platform_deploy, "compose_version", lambda: (2, 29, 7))
     assert platform_deploy.main() == 0
     override = ["-f", str(tmp_path / "deploy/docker-compose.platform.ragflow.yml")]
-    assert any(observed["command"][i : i + 2] == override for i in range(len(observed["command"]) - 1))
+    assert any(
+        observed["command"][i : i + 2] == override for i in range(len(observed["command"]) - 1)
+    )
 
 
 def test_initialization_preserves_existing_values_and_is_repeatable(tmp_path):
@@ -108,9 +112,18 @@ def test_initialization_refuses_symlink(tmp_path):
 
 def test_platform_docker_context_ships_web_sources_not_build_output():
     rules = (platform_deploy.ROOT / ".dockerignore").read_text().splitlines()
-    assert {"!ragflow/LICENSE", "!ragflow/web/", "!ragflow/docs/", "ragflow/web/node_modules", "ragflow/web/dist"} <= set(rules)
+    assert {
+        "!ragflow/LICENSE",
+        "!ragflow/web/",
+        "!ragflow/docs/",
+        "ragflow/web/node_modules",
+        "ragflow/web/dist",
+    } <= set(rules)
     assert not [r for r in rules if r.startswith("!ragflow/web/dist")]
-    assert "COPY --from=web /src/ragflow/web/dist ./ragflow/web/dist" in (platform_deploy.ROOT / "deploy/Dockerfile.platform").read_text()
+    assert (
+        "COPY --from=web /src/ragflow/web/dist ./ragflow/web/dist"
+        in (platform_deploy.ROOT / "deploy/Dockerfile.platform").read_text()
+    )
     assert (platform_deploy.ROOT / "ragflow" / "LICENSE").is_file()
 
 
@@ -153,18 +166,33 @@ def test_native_needs_built_ui(tmp_path):
 
 def test_warnings_for_empty_service_key_and_host_gateway():
     _, warnings = check_prerequisites(ROOT, {"RAGFLOW_API_KEY": ""}, (2, 29, 7))
-    assert [w.split(":")[0] for w in warnings] == ["RAGFLOW_API_KEY", "AM_PLATFORM_RAGFLOW_URL", "MAIL_BACKEND"]
+    assert [w.split(":")[0] for w in warnings] == [
+        "RAGFLOW_API_KEY",
+        "AM_PLATFORM_RAGFLOW_URL",
+        "MAIL_BACKEND",
+    ]
 
 
 def test_docker_network_silences_the_host_gateway_warning():
-    env = {"RAGFLOW_API_KEY": "x", **TENANCY,
-           "AM_RAGFLOW_DOCKER_NETWORK": "docker_ragflow", "AM_PLATFORM_RAGFLOW_URL": "http://ragflow-cpu:9380"}
-    assert check_prerequisites(ROOT, env | {"MAIL_BACKEND": "smtp", "SMTP_HOST": "mx", "MAIL_FROM": "a@b.c"}, (2, 20, 0)) == ([], [])
+    env = {
+        "RAGFLOW_API_KEY": "x",
+        **TENANCY,
+        "AM_RAGFLOW_DOCKER_NETWORK": "docker_ragflow",
+        "AM_PLATFORM_RAGFLOW_URL": "http://ragflow-cpu:9380",
+    }
+    assert check_prerequisites(
+        ROOT, env | {"MAIL_BACKEND": "smtp", "SMTP_HOST": "mx", "MAIL_FROM": "a@b.c"}, (2, 20, 0)
+    ) == ([], [])
 
 
-@pytest.mark.parametrize("mail", [{"MAIL_BACKEND": "sendgrid"},
-                                  {"MAIL_BACKEND": "resend", "MAIL_FROM": "a@b.c"},
-                                  {"MAIL_BACKEND": "smtp", "MAIL_FROM": "a@b.c"}])
+@pytest.mark.parametrize(
+    "mail",
+    [
+        {"MAIL_BACKEND": "sendgrid"},
+        {"MAIL_BACKEND": "resend", "MAIL_FROM": "a@b.c"},
+        {"MAIL_BACKEND": "smtp", "MAIL_FROM": "a@b.c"},
+    ],
+)
 def test_bad_mail_config_is_an_error(mail):
     errors, _ = check_prerequisites(ROOT, mail, (2, 29, 7))
     assert any(e.startswith("MAIL_BACKEND") for e in errors)
@@ -179,8 +207,15 @@ def test_parse_env_reads_exports_and_quotes():
     assert parse_env("# c\nexport A_B='x y'\nC=\"z\"\nlower=1\n") == {"A_B": "x y", "C": "z"}
 
 
-@pytest.mark.parametrize("raw,expected", [("2.29.7\n", (2, 29, 7)), ("v2.20.0", (2, 20, 0)),
-                                          ("2.29.7-desktop.1", (2, 29, 7)), ("garbage", None)])
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("2.29.7\n", (2, 29, 7)),
+        ("v2.20.0", (2, 20, 0)),
+        ("2.29.7-desktop.1", (2, 29, 7)),
+        ("garbage", None),
+    ],
+)
 def test_compose_version_parsing(monkeypatch, raw, expected):
     def fake_run(command, **kwargs):
         assert command == ["docker", "compose", "version", "--short"]
@@ -240,7 +275,8 @@ def test_render_ragflow_env_requires_passwords_and_never_overwrites(tmp_path):
     docker = tmp_path / "ragflow/docker"
     docker.mkdir(parents=True)
     (docker / ".env.example").write_text(
-        (platform_deploy.ROOT / "ragflow/docker/.env.example").read_text())
+        (platform_deploy.ROOT / "ragflow/docker/.env.example").read_text()
+    )
     secrets_env = tmp_path / "secrets.env"
     full = "ELASTIC_PASSWORD=e1\nMYSQL_PASSWORD=m1\nMINIO_PASSWORD=n1\nOPENSEARCH_PASSWORD=o1\n"
     secrets_env.write_text(full)
@@ -258,7 +294,11 @@ def test_render_ragflow_env_requires_passwords_and_never_overwrites(tmp_path):
     assert path == docker / ".env"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     env = parse_env(path.read_text())
-    assert (env["MYSQL_PASSWORD"], env["REDIS_PASSWORD"], env["OPENSEARCH_PASSWORD"]) == ("m1", "r1", "o1")
+    assert (env["MYSQL_PASSWORD"], env["REDIS_PASSWORD"], env["OPENSEARCH_PASSWORD"]) == (
+        "m1",
+        "r1",
+        "o1",
+    )
     assert env["RAGFLOW_BIND_HOST"] == "127.0.0.1"
     with pytest.raises(RuntimeError, match="ragflow/docker/.env exists"):
         render_ragflow_env(tmp_path)
@@ -273,7 +313,9 @@ def test_render_ragflow_env_requires_passwords_and_never_overwrites(tmp_path):
 
 
 def _fake_run_recorder(observed):
-    def fake_run(command, cwd, check):  # capture_output/stdout would raise TypeError: output stays on the terminal
+    def fake_run(
+        command, cwd, check
+    ):  # capture_output/stdout would raise TypeError: output stays on the terminal
         observed.update(command=command, cwd=cwd, check=check)
         return subprocess.CompletedProcess(command, 0)
 
@@ -283,17 +325,30 @@ def _fake_run_recorder(observed):
 def test_create_user_runs_cli_in_container_without_shell_or_capture(tmp_path, monkeypatch):
     (tmp_path / "secrets.env").write_text("QA_ONLY=true\n")
     monkeypatch.setattr(platform_deploy, "ROOT", tmp_path)
-    monkeypatch.setattr(sys, "argv", ["platform_deploy.py", "create-user", "--email", "owner@example.com"])
+    monkeypatch.setattr(
+        sys, "argv", ["platform_deploy.py", "create-user", "--email", "owner@example.com"]
+    )
     monkeypatch.delenv(PROJECT_NAME_ENV, raising=False)
     observed = {}
     monkeypatch.setattr(platform_deploy.subprocess, "run", _fake_run_recorder(observed))
     assert platform_deploy.main() == 0
     assert observed["command"][:2] == ["docker", "compose"]
-    assert observed["command"][-9:] == ["exec", "-T", "platform", "am", "admin", "users",
-                                        "create", "--email", "owner@example.com"]
+    assert observed["command"][-9:] == [
+        "exec",
+        "-T",
+        "platform",
+        "am",
+        "admin",
+        "users",
+        "create",
+        "--email",
+        "owner@example.com",
+    ]
 
 
-@pytest.mark.parametrize("bad", ["", "a b", "x;rm", "no-at", "a@b@c", "@example.com", "x" * 250 + "@a.bc"])
+@pytest.mark.parametrize(
+    "bad", ["", "a b", "x;rm", "no-at", "a@b@c", "@example.com", "x" * 250 + "@a.bc"]
+)
 def test_create_user_rejects_bad_email(bad, tmp_path, monkeypatch):
     (tmp_path / "secrets.env").write_text("QA_ONLY=true\n")
     monkeypatch.setattr(platform_deploy, "ROOT", tmp_path)
@@ -313,10 +368,12 @@ def test_create_user_needs_email_and_email_needs_create_user(monkeypatch):
         assert exc.value.code == 2
 
 
-@pytest.mark.parametrize("email", ["", "a b", "no-at", "a@b@c", "@x", "x@", " Owner@Example.COM ", "é@x.y",
-                                   "x" * 250 + "@a.bc"])
+@pytest.mark.parametrize(
+    "email",
+    ["", "a b", "no-at", "a@b@c", "@x", "x@", " Owner@Example.COM ", "é@x.y", "x" * 250 + "@a.bc"],
+)
 def test_email_check_matches_accounts_normalize_email(email):
-    from extensions.memory import accounts
+    from agents_memory.memory import accounts
 
     try:
         accounts.normalize_email(email)

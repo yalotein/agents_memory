@@ -9,15 +9,15 @@ import pytest
 
 if os.environ.get("AM_UI_E2E") != "1":
     pytest.skip("browser suite: set AM_UI_E2E=1 with the live stack up", allow_module_level=True)
-pytest.importorskip("playwright.sync_api")
+import playwright.sync_api  # noqa: F401  # with AM_UI_E2E=1 a missing playwright is an error, not a skip
 
-from extensions.memory.error_catalog import CATALOG
+from agents_memory.memory.error_catalog import CATALOG
 
 pytestmark = pytest.mark.e2e
 BASE = os.environ.get("AM_UI_BASE_URL", "http://127.0.0.1:18081").rstrip("/")
 OWNER = os.environ.get("AM_UI_OWNER_KEY")
 MEMBER = os.environ.get("AM_UI_MEMBER_KEY")
-LOCALES = Path(__file__).parents[2] / "extensions" / "memory" / "web" / "locales"
+LOCALES = Path(__file__).parents[2] / "agents_memory" / "memory" / "web" / "locales"
 T = {lang: json.loads((LOCALES / f"{lang}.json").read_text()) for lang in ("en", "zh")}
 PW = f"ui-{secrets.token_urlsafe(12)}"
 
@@ -47,7 +47,9 @@ def test_last_owner_message_in_zh(ui_page, seeded_team):
     page.goto(f"{BASE}/workbench#/teams/{seeded_team['team_id']}")
     page.get_by_role("button", name="退出团队").click()
     page.get_by_role("dialog").get_by_role("button", name="退出").click()
-    assert page.get_by_role("alert").inner_text() == CATALOG["LAST_OWNER"]["zh"]
+    assert (
+        page.get_by_role("alert").inner_text().endswith(CATALOG["LAST_OWNER"]["zh"])
+    )  # after the word 错误
 
 
 def test_document_title_in_zh(ui_page, shot):

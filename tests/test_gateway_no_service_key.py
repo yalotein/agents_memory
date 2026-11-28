@@ -14,11 +14,11 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from extensions.memory._dsn import APP_DSN_ENV
-from extensions.platform.gateway import app as gateway_app
+from agents_memory.memory._dsn import APP_DSN_ENV
+from agents_memory.platform.gateway import app as gateway_app
 
 ROOT = Path(__file__).resolve().parents[1]
-GW = ROOT / "extensions/platform/gateway"
+GW = ROOT / "agents_memory/platform/gateway"
 ORIGIN = {"Origin": "http://testserver"}
 KEYS = "k1:" + base64.b64encode(b"k" * 32).decode()  # the same ring as conftest.VAULT
 
@@ -48,12 +48,17 @@ def test_legacy_binding_is_preparing(entered_legacy):
     n = len(entered_legacy.ragflow_calls)
     for method, path in (("GET", "/api/v1/datasets/ds-a/documents"), ("POST", "/api/v1/retrieval")):
         r = entered_legacy.client.request(method, path, json={"question": "q"}, headers=ORIGIN)
-        assert r.status_code == 503 and r.json()["error"]["code"] == "WORKSPACE_PREPARING", (method, path)
+        assert r.status_code == 503 and r.json()["error"]["code"] == "WORKSPACE_PREPARING", (
+            method,
+            path,
+        )
     assert len(entered_legacy.ragflow_calls) == n
 
 
 def test_compose_gateway_has_no_service_key():
-    gw = yaml.safe_load((ROOT / "deploy/docker-compose.platform.yml").read_text())["services"]["gateway"]["environment"]
+    gw = yaml.safe_load((ROOT / "deploy/docker-compose.platform.yml").read_text())["services"][
+        "gateway"
+    ]["environment"]
     assert "RAGFLOW_API_KEY" not in gw and "AM_RAGFLOW_TOKEN_KEYS" in gw
 
 

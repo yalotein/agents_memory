@@ -25,7 +25,7 @@ def client(monkeypatch):
     monkeypatch.setenv("A2A_ALPHA_KEY", OWN_KEY)
     monkeypatch.setenv("A2A_CONFIG_PATH", "/nonexistent/test_agents.yaml")
     monkeypatch.delenv("A2A_API_KEY", raising=False)
-    import extensions.testing.demo_agent.main as app_module
+    import agents_memory.testing.demo_agent.main as app_module
 
     app_module = importlib.reload(app_module)
     with fastapi_testclient.TestClient(app_module.app) as c:

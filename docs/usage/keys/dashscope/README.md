@@ -121,7 +121,7 @@ hides keys and URLs in its error output.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `host_suffix=unknown-host` together with `base_url is set but not recognized as a DashScope host` | The value reached the reader with its quotes still attached. Copies of `scripts/test_dashscope.py` and `extensions/memory/_dsn.py` older than 2026-11-19 do not strip them | Update your checkout; never remove the quotes from `secrets.env` |
+| `host_suffix=unknown-host` together with `base_url is set but not recognized as a DashScope host` | The value reached the reader with its quotes still attached. Copies of `scripts/test_dashscope.py` and `agents_memory/memory/_dsn.py` older than 2026-11-19 do not strip them | Update your checkout; never remove the quotes from `secrets.env` |
 | `RERANK_OK` but `EMBED_FAIL` with `SSLEOFError` against `dashscope.aliyuncs.com` | Embedding fell back to the SDK default host, usually because of the row above | Fix the base URL parsing; the workspace host must be used |
 | `no such file or directory: workspace-id` when sourcing | The unquoted `<workspace-id>` placeholder was read as a shell redirect | Quote the value (the template does this) |
 | `PLACEHOLDER DASHSCOPE_...` | The variable still holds a template value | Run the create step above |

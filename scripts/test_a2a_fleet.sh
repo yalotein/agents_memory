@@ -89,7 +89,7 @@ start_acl_agent() {
   AGENT_ID="agent_$agent" AGENT_NAME="$agent" A2A_API_KEY="$own_key" \
     A2A_CONFIG_PATH="$acl_dir/agents.yaml" \
     A2A_ALPHA_KEY="$acl_alpha" A2A_BETA_KEY="$acl_beta" A2A_GAMMA_KEY="$acl_gamma" \
-    "$python_bin" -m uvicorn extensions.testing.demo_agent.main:app \
+    "$python_bin" -m uvicorn agents_memory.testing.demo_agent.main:app \
       --host 127.0.0.1 --port "$port" --log-level warning \
       >"$acl_dir/$agent.log" 2>&1 &
   acl_pids+=("$!")

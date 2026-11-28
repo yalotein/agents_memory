@@ -7,7 +7,56 @@ where are we now, what is next, and what does done look like.
 
 ## Finishing
 
-None: 0.3.1 is released. On 2026-11-21 the branch `rescue/2026-11-19` and the tags `v0.1.1` to
+**The three-layer rescue (2026-11-21 onward).** Branch `rescue/2026-11-21-memory-hardening`, pushed on
+2026-11-28 and open in [pull request #16](https://github.com/yalotein/agents_memory/pull/16) against `main`, awaiting the owner's review (not merged):
+agents_memory as the memory layer and identity provider
+of agents_debate. Done: Wave 2, Wave 8 and rows 8.5, 9.3, 10.3, 10.4, 10.6, 10.7, then the
+remainder of rows 10.3 and 10.6 (`e305c85b`, `4e6b8ccd`: `repo_reads.py` at 500 lines gives its
+provenance reads to the new `repo_provenance.py`; `formatDate` is guarded and all six Workbench
+date sites are covered; closes agents_debate's NEW-069 and NEW-070)
+([record](changelogs/2026-11-22-three-layer-rescue.md)); full gate PASS on `4e6b8ccd` (unit
+1144, memory-gates 12, platform-db 1187, e2e 14, restore 24 migrations, ad-contract 8 passed,
+coverage 90%, js 8 passed, image PASS); then wave K (`a9c1f205` to `e6a06df8`, 2026-11-26: a
+recalled line's note as a `gap` code beside the line, the invite emails, a key's shape and its
+last use with migration 0025;
+[record](changelogs/2026-11-22-three-layer-rescue.md#wave-k-2026-11-26)), full gate PASS on
+`e6a06df8` in the wave's first run (the coordinator's run; its counts are in the changelog's Evidence section
+since 2026-11-27). Then the
+final whole-system review (2026-11-27; agents_debate's goal condition 6): its agents_memory fixes were
+made on the lane branch `rescue/final-review` and cherry-picked onto this branch as `670e4911`..`917fe882`
+(15 commits, each the same patch as its source;
+[record](changelogs/2026-11-22-three-layer-rescue.md#final-whole-system-review-2026-11-27)), among them
+migration 0026 (`claim_provenance.source_label`, `3ef13fb6`) and the depth bound of the two 16 MiB doors
+(`agents_memory/memory/json_body.py`, `75abe092`); the coordinator's full gate on `917fe882` passed every
+step (unit 1266 passed, memory-gates 12, platform-db 1283, e2e 14, restore 26 migrations, ad-contract 11
+passed, coverage 90%, js 8 passed, image PASS).
+Then the review's remainder (2026-11-28): `4a319deb` traced on a real Postgres that a replay under the key of a
+purged finding, ruled-out line or provenance row writes nothing, and three Postgres tests pin why
+(`agents_memory/memory/test_replay_after_purge.py`; agents_debate's NEW-689 is not a defect of the product, and
+its issue is resolved), with its records (`4c41b4b7`); `1c74a5bf` makes the provenance test pin the quote's INSERT
+too (REM-3); `4a980994` keeps the parity test from failing by chance on a random request id (NEW-698). No product
+source changed after `917fe882`. In a clean environment the fast gate passed every step on `4a980994` on
+2026-11-28 (unit 1266 passed, memory-gates 1218 passed and the rehearsal 12, platform-db 1283, e2e 14 passed with
+the four browser suites among its 32 skips, restore 26 migrations, ad-contract 11 passed, coverage 90%, js 8
+passed); its image step does not run in `--fast`, and could not be run: Docker Desktop's engine does not answer
+on the host that ran the gate
+([the record](changelogs/2026-11-22-three-layer-rescue.md#final-records-2026-11-28)). The final records of the
+rescue, with the goal's seven conditions and every owner item with its command, are in agents_debate
+(`docs/changelogs/2026-11-28-rescue-final-state.md` on `review/2026-11-21-three-layer-review`).
+agents_debate reads and writes memory only through this platform's HTTP front door; its contract
+test runs in this gate (step `ad-contract`, from `GATE_AD_ROOT`) whenever an agents_debate
+checkout with a `.venv` and a container runtime are present; without them the result is
+`INCOMPLETE`, unless `GATE_AD_ROOT=none` opts the host out. agents_debate needs this platform at
+`3ef13fb6` or later on this branch (deploy it first): a labelled source attaches to the finding of
+its label (migration 0026), and an older platform down to `a9c1f205` matches a source by its text; `recall_investigation` has taken
+`narrative` since `073737f0` and `with_items` since row 10.4 (`8ff43c44`); since `a9c1f205`
+(wave K, row K.M1) a still-open line is its summary alone and why it is open is the `gap` code
+beside it. agents_debate's handshake requires the argument: against a platform without it every
+memory call fails closed with `MEMORY_CONTRACT_MISMATCH`. The plan and its findings register live
+in agents_debate (`docs/plans/2026-11-21-three-layer-rescue/`); this repository's half of the plan is
+[the plan file](plans/2026-11-21-three-layer-rescue.md) since 2026-11-27.
+
+**Before that:** 0.3.1 is released. On 2026-11-21 the branch `rescue/2026-11-19` and the tags `v0.1.1` to
 `v0.3.1` were pushed and merged into `main` (pull requests #3 to #13), the `demo-2026-11-17`
 release was published, and the release records were ticked with a service-key waiver. The old
 keys in git history were checked and waived: none of them works any more
@@ -18,7 +67,7 @@ keys in git history were checked and waived: none of them works any more
 (`0e8de3a`) that the [2026-11-19 review](review/2026-11-19-release-candidate-review/README.md)
 found not pilot-ready: 204 of 204 findings mapped, 0 deferred.
 
-The repo root tidy-up is on branch `chore/root-layout` (not pushed yet): [record](changelogs/2026-11-21-root-layout.md).
+The repo root tidy-up was merged as pull request #15 on 2026-11-21: [record](changelogs/2026-11-21-root-layout.md).
 
 ## Where things stand
 
@@ -61,39 +110,57 @@ one release (owner decision 23), with no 0.2.3 or 0.3.0-rc tags. Record:
   ([issue](issues/2026-11-21-acceptance-provider-latency.md)): re-run until two consecutive
   passes.
 - **Owner actions that remain:**
-  - Tick the `### 0.1.2` to `### 0.3.0` blocks of the
-    [release gate record](plans/2026-11-17-github-refresh.md#release-gate-record), review the
-    upgrade notes, and push the local tags (`v0.3.0` and `v0.3.1` included); tick `### 0.3.1`.
-  - Rotate the RAGFlow service API key (P0-10, owner decision 2) on every host that ran
-    `0e8de3a` before deploying there
-    ([runbook](usage/platform-deployment.md#rotate-the-ragflow-service-key)), or record a waiver
-    in [`issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md).
-  - Publish the `demo-2026-11-17` release with the six media files before the squash merge.
+  - Review the upgrade notes of 0.1.2 to 0.3.1. (The tags were pushed, the release records ticked, the
+    service-key waiver recorded and the `demo-2026-11-17` release published on 2026-11-21, as the
+    Finishing section and the issue index say; they are no longer listed here.)
 - **Local setup:** `secrets.env` uses the annotated
   [`config/secrets.env.example`](../config/secrets.env.example). Provider key runbooks (DashScope,
   OpenRouter) are in [`usage/keys/`](usage/keys/README.md).
 
 ## Next
 
+**What the owner still provides for the three-layer rescue, in order:** Docker Desktop's engine restarted, then
+the full gate from this checkout without `--fast`
+(`GATE_AD_ROOT=<agents_debate checkout> GATE_PG_PORT=<a free port> bash scripts/gate_local.sh`; `image` must
+print PASS); the live stack up (the gateway and the platform, with RAGFlow for the viewer module), then
+`AM_UI_E2E=1 .venv/bin/python -m pytest -m e2e tests/ui`, its counts and date recorded in the rescue changelog;
+and three decisions, on the breaker's scope, the retention window's reach and the tags of notes forgotten before
+the clear. The debater's login that agents_debate's live proof and its read canary wait on is the owner's too
+(its row I-068).
+
 Open issues ([index](issues/README.md)):
 
+- [`platform-image-not-built-on-the-final-tree`](issues/2026-11-28-platform-image-not-built-on-the-final-tree.md)
+  (low, the owner's Docker engine): the gate's image step has no run on `4a980994`, the branch's last commit; no
+  product source changed since the last image that passed (`917fe882`); one run of the full gate closes it.
 - [`acceptance-provider-latency`](issues/2026-11-21-acceptance-provider-latency.md) (low): the
   product retry is done (R5); acceptance still fails on slow embedding-provider calls from the dev
   host (3 of 5 runs in 0.3.1), so a stable provider route remains. It also records an unexplained
   `assistant.llm.retrieval` miss to inspect next time.
-- [`chat-client-root-agent-route`](issues/2026-11-21-chat-client-root-agent-route.md) (low, new):
-  `scripts/chat_with_agent.py` posts to the removed root `/agent` route.
-- [Secrets reachable in git history](issues/2026-09-04-git-history-secrets.md) (owner-gated
-  rotation or waiver).
-- [Multirole review umbrella](issues/2026-10-03-multirole-review-followups.md) (small
-  non-blocking residuals).
+- [`workbench-browser-suite-never-run`](issues/2026-11-27-workbench-browser-suite-never-run.md) (medium): the
+  four `tests/ui` modules skip without `AM_UI_E2E=1`, and no record shows them run against the restyle and
+  the later pages; one run on the final tree with the live stack closes it. Dated 2026-11-28: the fast gate on
+  `4a980994` in a clean environment skipped the four suites too; the run waits on the owner's live stack.
+- [`retention-window-skips-investigations`](issues/2026-11-27-retention-window-skips-investigations.md) (medium):
+  a team's retention window does not reach a published debate; whether it should is the owner's decision.
+- [`notes-forgotten-before-the-clear`](issues/2026-11-27-notes-forgotten-before-the-clear.md) (low): a one-off
+  maintenance statement, after a backup, and the owner's decision on the tags already in the event log.
+- [`replay-after-purge-may-recreate-investigation-rows`](issues/2026-11-27-replay-after-purge-may-recreate-investigation-rows.md)
+  (low): resolved 2026-11-28. Traced on a real Postgres: no replay reaches the three statements
+  and no row comes back (the purge keeps the event, so a replay is not a create); three tests
+  pin why (`4a319deb`).
+- [`breaker-ignores-dead-index-and-model`](issues/2026-11-27-breaker-ignores-dead-index-and-model.md) (low, the
+  owner's decision): a dead RAGFlow or model provider closes no route.
+- [`frozen-a2a-relay`](issues/2026-11-22-frozen-a2a-relay.md) (deferred on purpose): the private relay and the
+  demo fleet.
+- [Multirole review umbrella](issues/2026-10-03-multirole-review-followups.md) (small non-blocking residuals).
 
 ## Done looks like
 
 The [Phase 13 exit check](plans/2026-11-19-release-rescue/phase-13-release-0.3.0.md) passes:
 
 - every alias is gone (`grep` for `Deprecation`, `DEPRECATED_NAME` and `IGNORED_ARGUMENT` under
-  `extensions/` prints nothing; `tests/test_aliases_removed.py` passes);
+  `agents_memory/` prints nothing; `tests/test_aliases_removed.py` passes);
 - the package moved with no facade (no live reference to the old package path outside historical
   records) and the node ids, route tables, 26 MCP tools and `am --help` are unchanged by the move;
 - `am --version` prints `am 0.3.0 (<short sha>)` (0.3.1 since the closure release);

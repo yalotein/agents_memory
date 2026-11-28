@@ -17,12 +17,12 @@ services:
       timeout: 3s
       retries: 20
     restart: unless-stopped
-  # One-shot: database, roles and schema (extensions/memory/provision.py), idempotent.
+  # One-shot: database, roles and schema (agents_memory/memory/provision.py), idempotent.
   provision:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.platform
-    command: ["python", "-m", "extensions.memory.provision"]
+    command: ["python", "-m", "agents_memory.memory.provision"]
     environment:
       AM_PG_OWNER_DSN: postgresql://am_admin:${AM_POSTGRES_PASSWORD}@postgres:5432/postgres
       AM_APP_PASSWORD: ${AM_APP_PASSWORD:?run python scripts/platform_deploy.py init}
@@ -36,7 +36,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.platform
-    command: ["python", "-m", "extensions.memory.migrate"]
+    command: ["python", "-m", "agents_memory.memory.migrate"]
     environment:
       AGENTS_MEMORY_MIGRATE_DSN: postgresql://am_migrate:${AM_MIGRATE_PASSWORD}@postgres:5432/agents_memory
     depends_on:
@@ -77,8 +77,15 @@ services:
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       AM_PUBLIC_URL: ${AM_PUBLIC_URL:-http://127.0.0.1:18081}
+      AM_AUTH_LINK_BASE: ${AM_AUTH_LINK_BASE:-}
       # Per-browser rate limits: trust X-Forwarded-For only from the gateway service.
       AGENT_TRUSTED_PROXIES: ${AGENT_TRUSTED_PROXIES:-gateway}
+      # Limits per caller (credential, else address); /health, and /ready from loopback or the gateway,
+      # are exempt. RATE_LIMIT_PER_SECOND 0 keeps the shared all-callers bucket off.
+      RATE_LIMIT_PER_SECOND: ${RATE_LIMIT_PER_SECOND:-0}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-100}
+      RATE_LIMIT_BURST_SIZE: ${RATE_LIMIT_BURST_SIZE:-20}
+      RATE_LIMIT_IP_PER_MINUTE: ${RATE_LIMIT_IP_PER_MINUTE:-50}
       # Per-workspace RAGFlow tenants (0.3.0): key ring, email salt, provisioner, admin server, embedding profile.
       AM_RAGFLOW_TOKEN_KEYS: ${AM_RAGFLOW_TOKEN_KEYS:-}
       AM_RAGFLOW_TENANT_SALT: ${AM_RAGFLOW_TENANT_SALT:-}
@@ -105,12 +112,14 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.platform
-    command: ["python", "-m", "uvicorn", "--factory", "extensions.platform.gateway.app:create_app", "--host", "0.0.0.0", "--port", "8010"]
+    command: ["python", "-m", "uvicorn", "--factory", "agents_memory.platform.gateway.app:create_app", "--host", "0.0.0.0", "--port", "8010"]
     environment:
       AM_PLATFORM_URL: http://platform:8009
       AM_RAGFLOW_WEB_DIST: /app/ragflow/web/dist
       RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
       AM_COOKIE_SECURE: ${AM_COOKIE_SECURE:-}
+      # A TLS proxy in front of the gateway: its X-Forwarded-For is honoured only from these addresses.
+      AM_GATEWAY_TRUSTED_PROXIES: ${AM_GATEWAY_TRUSTED_PROXIES:-}
       # Opens workspace tokens; the gateway holds no RAGFlow service key, salt or provisioner (ARCH-02).
       AM_RAGFLOW_TOKEN_KEYS: ${AM_RAGFLOW_TOKEN_KEYS:-}
       # Browser sessions live in Postgres (0015): they survive restarts and any worker count.
@@ -137,7 +146,29 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.platform
     profiles: ["ops"]
-    command: ["python", "-m", "extensions.memory.retention_job", "--by", "ops-retention"]
+    command: ["python", "-m", "agents_memory.memory.retention_job", "--by", "ops-retention"]
+    environment:
+      # Cross-tenant maintenance runs as am_maint: BYPASSRLS and DML, no DDL (provision.py).
+      AGENTS_MEMORY_MAINT_DSN: postgresql://am_maint:${AM_MAINT_PASSWORD}@postgres:5432/agents_memory
+      RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
+      RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
+      # Workspace documents are deleted with the workspace's own tenant token.
+      AM_RAGFLOW_TOKEN_KEYS: ${AM_RAGFLOW_TOKEN_KEYS:-}
+      AM_RAGFLOW_TENANT_SALT: ${AM_RAGFLOW_TENANT_SALT:-}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+  # Ops one-shot (profile "ops"): retry the index copies that are still owed (index_outbox),
+  # run from cron every few minutes (docs/usage/operations.md); never started by `up`.
+  index-outbox:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.platform
+    profiles: ["ops"]
+    command: ["python", "-m", "agents_memory.memory.index_outbox", "drain"]
     environment:
       # Cross-tenant maintenance runs as am_maint: BYPASSRLS and DML, no DDL (provision.py).
       AGENTS_MEMORY_MAINT_DSN: postgresql://am_maint:${AM_MAINT_PASSWORD}@postgres:5432/agents_memory
@@ -156,7 +187,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.platform
     profiles: ["ops"]
-    command: ["python", "-m", "extensions.memory.ragflow_tenants_cli", "reconcile"]
+    command: ["python", "-m", "agents_memory.memory.ragflow_tenants_cli", "reconcile"]
     environment:
       # Cross-tenant maintenance runs as am_maint: BYPASSRLS and DML, no DDL (provision.py).
       AGENTS_MEMORY_MAINT_DSN: postgresql://am_maint:${AM_MAINT_PASSWORD}@postgres:5432/agents_memory
@@ -166,6 +197,8 @@ services:
       RAGFLOW_PROVISIONER_EMAIL: ${RAGFLOW_PROVISIONER_EMAIL:-}
       RAGFLOW_PROVISIONER_PASSWORD: ${RAGFLOW_PROVISIONER_PASSWORD:-}
       RAGFLOW_ADMIN_URL: ${AM_PLATFORM_RAGFLOW_ADMIN_URL:-http://host.docker.internal:9381}
+      # Retiring a tenant drops its chunk index here; empty prints the drop command instead.
+      AM_RAGFLOW_ES_URL: ${AM_RAGFLOW_ES_URL:-}
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
       DASHSCOPE_BASE_URL: ${DASHSCOPE_BASE_URL:-}
       DASHSCOPE_EMBED_MODEL: ${DASHSCOPE_EMBED_MODEL:-}

@@ -44,12 +44,21 @@ def main() -> int:
     ragflow = root / "ragflow"
     secrets = root / "secrets.env"
     if not secrets.is_file():
-        print("MISSING secrets.env. Run ./scripts/gen_secrets.sh (it copies config/secrets.env.example) and fill the DashScope lines.")
+        print(
+            "MISSING secrets.env. Run ./scripts/gen_secrets.sh (it copies "
+            "config/secrets.env.example) and fill the DashScope lines."
+        )
         return 1
     _load_secrets(secrets)
     sys.path.insert(0, str(ragflow))
 
-    required = ("DASHSCOPE_API_KEY", "DASHSCOPE_BASE_URL", "DASHSCOPE_EMBED_MODEL", "DASHSCOPE_RERANK_MODEL", "DASHSCOPE_VISION_MODEL")
+    required = (
+        "DASHSCOPE_API_KEY",
+        "DASHSCOPE_BASE_URL",
+        "DASHSCOPE_EMBED_MODEL",
+        "DASHSCOPE_RERANK_MODEL",
+        "DASHSCOPE_VISION_MODEL",
+    )
     missing = [name for name in required if not _filled(name)]
     if missing:
         print("PLACEHOLDER " + " ".join(missing))
@@ -67,7 +76,9 @@ def main() -> int:
 
     embed_model = os.environ["DASHSCOPE_EMBED_MODEL"]
     try:
-        vector, tokens = QWenEmbed(key, embed_model, base_url=base).encode_queries("clothes quality is excellent")
+        vector, tokens = QWenEmbed(key, embed_model, base_url=base).encode_queries(
+            "clothes quality is excellent"
+        )
         print(f"EMBED_OK model={embed_model} dim={len(vector)} tokens={tokens}")
     except Exception as exc:
         failed = True
@@ -82,7 +93,9 @@ def main() -> int:
             "wool sweater",
             ["a red wool sweater", "the weather forecast for tuesday"],
         )
-        print(f"RERANK_OK model={rerank_model} scores={[round(float(score), 3) for score in scores]} tokens={tokens}")
+        print(
+            f"RERANK_OK model={rerank_model} scores={[round(float(score), 3) for score in scores]} tokens={tokens}"
+        )
     except Exception as exc:
         failed = True
         print(f"RERANK_FAIL model={rerank_model}")
@@ -96,7 +109,9 @@ def main() -> int:
     Image.new("RGB", (32, 32), (220, 20, 20)).save(image, format="PNG")
     image.seek(0)
     try:
-        text, tokens = QWenCV(key, vision_model, lang="English", base_url=base).describe_with_prompt(
+        text, tokens = QWenCV(
+            key, vision_model, lang="English", base_url=base
+        ).describe_with_prompt(
             image,
             "What is the dominant color? Answer with one word.",
         )

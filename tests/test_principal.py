@@ -1,6 +1,6 @@
 """Unit tests for the M4 canonical identity-resolution seam.
 
-Covers ``extensions/auth/principal.py`` per the M4 acceptance criteria:
+Covers ``agents_memory/auth/principal.py`` per the M4 acceptance criteria:
 a session principal and an API-key principal for the same account land
 in the SAME canonical namespace; the scoping aliases resolve onto the one
 canonical ``thread_id``; and unauthenticated/unknown input fails closed.
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from extensions.auth.apikey import (
+from agents_memory.auth.apikey import (
     AuthError,
     Identity,
     KeyRecord,
@@ -18,7 +18,7 @@ from extensions.auth.apikey import (
     hash_key,
     verify_key,
 )
-from extensions.auth.principal import (
+from agents_memory.auth.principal import (
     CANONICAL_SCOPE_TERM,
     SCOPE_ALIASES,
     Principal,
@@ -49,7 +49,8 @@ def test_canonical_scope_term_is_thread_id():
 
 def test_principal_from_account_session_path():
     assert principal_from_account(SUB) == Principal(
-        principal_id=SUB, tenant_id=SUB, user_id=SUB, auth_method="session")
+        principal_id=SUB, tenant_id=SUB, user_id=SUB, auth_method="session"
+    )
 
 
 @pytest.mark.parametrize("bad", ["", "   ", None])
@@ -177,7 +178,7 @@ def test_resolve_thread_id_rejects_conflicting_aliases():
 def test_resolved_scope_id_feeds_repo_scope():
     """The resolved value is what belongs in Scope(thread_id=...) — for an
     investigation namespace the alias value lands in the canonical slot."""
-    from extensions.memory.repo import Scope
+    from agents_memory.memory.repo import Scope
 
     investigation_id = "9d2c7f0e-1111-4222-8333-bbbbbbbbbbbb"
     scope = Scope(

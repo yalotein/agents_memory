@@ -285,23 +285,22 @@ import json
 BASE_URL = "http://localhost:8008"
 JWT = "your-jwt-token"
 
+
 # Send a message
 def chat(message, session_id="test"):
     response = requests.post(
         f"{BASE_URL}/chat",
         headers={"Authorization": f"Bearer {JWT}"},
-        json={
-            "message": message,
-            "session_id": session_id
-        }
+        json={"message": message, "session_id": session_id},
     )
     return response.json()
+
 
 # Interactive conversation
 session_id = "my_session"
 while True:
     user_input = input("\nYou: ")
-    if user_input.lower() in ['exit', 'quit']:
+    if user_input.lower() in ["exit", "quit"]:
         break
 
     result = chat(user_input, session_id)

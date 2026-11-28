@@ -3,10 +3,10 @@
 End-to-end proof that the orchestrator owns memory: an authenticated chat
 request persists an interaction, and a second request on the same thread
 recalls it — through the real app (``create_app()`` + ``TestClient``), the M4
-principal seam, and the real :class:`~extensions.memory.repo.MemoryRepo` /
+principal seam, and the real :class:`~agents_memory.memory.repo.MemoryRepo` /
 Postgres store. No mocks on the memory path; auth is the real app seam with
 the native session lookup monkeypatched (same technique as
-``extensions/platform/test_provision_key.py``).
+``agents_memory/platform/test_provision_key.py``).
 
 Runs FOR REAL when ``AGENTS_MEMORY_DSN`` is set (the CI ``memory-gates`` job's
 provisioned Postgres; locally, point it at a throwaway database — never the
@@ -28,16 +28,15 @@ from _orchestrator_slice_support import (
     live_principal,
     requires_db,
 )
+from _repo_test_support import _OWNER_URL
 from fastapi.testclient import TestClient
 
-from extensions.auth.principal import principal_from_account
-from extensions.memory._repo_test_support import _OWNER_URL
+from agents_memory.auth.principal import principal_from_account
 
 pytestmark = pytest.mark.e2e
 
 # Shared fixtures, re-bound so pytest collects them in this module.
 client = _orchestrator_slice_support.client
-
 
 
 @requires_db
@@ -76,9 +75,9 @@ def test_llm_agent_http_path_retrieves_corpus_validates_citations_and_persists(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Exercise real auth/HTTP/PG path with only the provider network seams replaced."""
-    from extensions.memory.ragflow_index import RagflowIndex
-    from extensions.memory.recall_llm import LLMConfig
-    from extensions.platform import agent_graph
+    from agents_memory.memory.ragflow_index import RagflowIndex
+    from agents_memory.memory.recall_llm import LLMConfig
+    from agents_memory.platform import agent_graph
 
     tenant = f"sub-agent-rag-{uuid.uuid4().hex[:10]}"
     thread_id = str(uuid.uuid4())
@@ -91,12 +90,16 @@ def test_llm_agent_http_path_retrieves_corpus_validates_citations_and_persists(
         def search_corpus(self, resolved_tenant, question, *, top_k):
             index_calls.append((resolved_tenant, question, top_k))
             if question == "find maintenance details":  # the model's tool call
-                return {"results": [{
-                    "source_ref": "maintenance-details.md",
-                    "document_id": "doc-qa-2",
-                    "dataset_id": f"tenant-dataset-{resolved_tenant}",
-                    "content": "Detailed maintenance notes confirm the 02:00 UTC window.",
-                }]}
+                return {
+                    "results": [
+                        {
+                            "source_ref": "maintenance-details.md",
+                            "document_id": "doc-qa-2",
+                            "dataset_id": f"tenant-dataset-{resolved_tenant}",
+                            "content": "Detailed maintenance notes confirm the 02:00 UTC window.",
+                        }
+                    ]
+                }
             return {
                 "degraded": False,
                 "results": [
@@ -180,7 +183,10 @@ def test_llm_agent_http_path_retrieves_corpus_validates_citations_and_persists(
     monkeypatch.setattr(
         live_principal,
         "_resolve_session",
-        lambda token: (principal_from_account(tenant), {"sub": tenant, "email": "qa@example.com", "am_session": True}),
+        lambda token: (
+            principal_from_account(tenant),
+            {"sub": tenant, "email": "qa@example.com", "am_session": True},
+        ),
     )
     headers = {"Authorization": f"Bearer {ACCESS_TOKEN}"}
 
@@ -239,8 +245,8 @@ def test_llm_agent_failures_return_503_without_persisting_false_success(
     expected_detail: str,
 ) -> None:
     """W29: provider/empty/citation failures stay errors and write no episode."""
-    from extensions.memory.ragflow_index import RagflowIndex
-    from extensions.platform import agent_graph
+    from agents_memory.memory.ragflow_index import RagflowIndex
+    from agents_memory.platform import agent_graph
 
     tenant = f"sub-agent-failure-{uuid.uuid4().hex[:10]}"
     thread_id = str(uuid.uuid4())
@@ -274,7 +280,10 @@ def test_llm_agent_failures_return_503_without_persisting_false_success(
     monkeypatch.setattr(
         live_principal,
         "_resolve_session",
-        lambda token: (principal_from_account(tenant), {"sub": tenant, "email": "failure-qa@example.com", "am_session": True}),
+        lambda token: (
+            principal_from_account(tenant),
+            {"sub": tenant, "email": "failure-qa@example.com", "am_session": True},
+        ),
     )
 
     response = client.post(
@@ -330,7 +339,9 @@ def test_agent_recall_is_scoped_to_thread(client: TestClient) -> None:
 
 @requires_db
 def test_agent_requires_auth_even_with_dsn(client: TestClient) -> None:
-    resp = client.post("/am/v1/agent/messages", json={"message": "hi", "thread_id": str(uuid.uuid4())})
+    resp = client.post(
+        "/am/v1/agent/messages", json={"message": "hi", "thread_id": str(uuid.uuid4())}
+    )
     assert resp.status_code == 401
 
 
@@ -344,16 +355,22 @@ def test_agent_missing_scope_is_fail_closed(client: TestClient) -> None:
     assert resp.status_code == 400
 
 
-
 # --- P10-7: agent retrieval goes through the workspace index (no RAGFlow MCP adapter) ---
 
-CHUNK = {"source_ref": "notes.md", "document_id": "doc-ws-2", "dataset_id": "ds-team_a",
-         "content": "The release moved to Friday.", "score": 0.8}
+CHUNK = {
+    "source_ref": "notes.md",
+    "document_id": "doc-ws-2",
+    "dataset_id": "ds-team_a",
+    "content": "The release moved to Friday.",
+    "score": 0.8,
+}
 
 
 class StubRepo:
     def __init__(self, search_corpus):
-        self.search_corpus = lambda t, q, top_k=5, dataset_ids=None, user=None: search_corpus(t, q, top_k)
+        self.search_corpus = lambda t, q, top_k=5, dataset_ids=None, user=None: search_corpus(
+            t, q, top_k
+        )
         self.writes: list[dict[str, Any]] = []
 
     def visible_dataset_ids(self, _tenant, *, user=None):
@@ -376,8 +393,8 @@ def _principal(tenant: str):
 @pytest.fixture()
 def llm_tool_call_once(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     """A fake model: one ``ragflow_retrieval`` call, then an answer citing the new passage."""
-    from extensions.memory.recall_llm import LLMConfig
-    from extensions.platform import agent_graph
+    from agents_memory.memory.recall_llm import LLMConfig
+    from agents_memory.platform import agent_graph
 
     requests: list[dict[str, Any]] = []
 
@@ -404,22 +421,37 @@ def llm_tool_call_once(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
                 return Response({"role": "assistant", "content": "Memory-only answer."})
             if json["messages"][-1].get("role") == "tool":
                 return Response({"role": "assistant", "content": "It moved to Friday [C1]"})
-            call = {"id": "call-1", "type": "function", "function": {
-                "name": "ragflow_retrieval", "arguments": '{"question": "<model question>"}'}}
+            call = {
+                "id": "call-1",
+                "type": "function",
+                "function": {
+                    "name": "ragflow_retrieval",
+                    "arguments": '{"question": "<model question>"}',
+                },
+            }
             return Response({"role": "assistant", "tool_calls": [call]})
 
-    monkeypatch.setattr(agent_graph, "load_llm_config", lambda: LLMConfig(
-        base_url="https://model.invalid/v1", api_key="model-test-key", model="test-model"))
+    monkeypatch.setattr(
+        agent_graph,
+        "load_llm_config",
+        lambda: LLMConfig(
+            base_url="https://model.invalid/v1", api_key="model-test-key", model="test-model"
+        ),
+    )
     monkeypatch.setattr(agent_graph.httpx, "Client", lambda **_kwargs: Client())
     return requests
 
 
 def test_tool_retrieval_uses_workspace_search(llm_tool_call_once) -> None:
-    from extensions.platform.agent_graph import run_graph_step
+    from agents_memory.platform.agent_graph import run_graph_step
 
     calls: list[tuple[str, str, int]] = []
-    repo = StubRepo(lambda t, q, top_k=5: calls.append((t, q, top_k)) or (
-        {"results": [CHUNK]} if q == "<model question>" else {"results": []}))
+    repo = StubRepo(
+        lambda t, q, top_k=5: (
+            calls.append((t, q, top_k))
+            or ({"results": [CHUNK]} if q == "<model question>" else {"results": []})
+        )
+    )
     out = run_graph_step(_principal("team_a"), "th1", "what changed?", repo)
     assert calls[-1] == ("team_a", "<model question>", 5)
     assert out["citations"] == [{"reference": "C1", **CHUNK}]
@@ -427,10 +459,15 @@ def test_tool_retrieval_uses_workspace_search(llm_tool_call_once) -> None:
 
 
 def test_degraded_retrieval_is_a_warning_not_a_failure(llm_tool_call_once) -> None:
-    from extensions.platform.agent_graph import run_graph_step
+    from agents_memory.platform.agent_graph import run_graph_step
 
-    repo = StubRepo(lambda t, q, top_k=5: {
-        "degraded": True, "reason": "ragflow_corpus_retrieval_failed", "results": []})
+    repo = StubRepo(
+        lambda t, q, top_k=5: {
+            "degraded": True,
+            "reason": "ragflow_corpus_retrieval_failed",
+            "results": [],
+        }
+    )
     out = run_graph_step(_principal("team_a"), "th1", "what changed?", repo)
     assert out["response"] == "Memory-only answer."
     assert [w["code"] for w in out["warnings"]] == ["RAGFLOW_UNAVAILABLE"]
@@ -441,7 +478,7 @@ def test_ragflow_mcp_module_is_gone() -> None:
     import importlib.util
     from pathlib import Path
 
-    from extensions.platform import error_handlers
+    from agents_memory.platform import error_handlers
 
-    assert importlib.util.find_spec("extensions.platform.ragflow_mcp") is None
+    assert importlib.util.find_spec("agents_memory.platform.ragflow_mcp") is None
     assert "ragflow_mcp" not in Path(error_handlers.__file__).read_text()

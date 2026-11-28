@@ -136,7 +136,7 @@ Then run:
 ```bash
 source scripts/secrets.sh
 export RAGFLOW_API_KEY=<token from step 3>   # or store it in the git-ignored secrets.env
-.venv/bin/python -m pytest -q extensions/memory tests/extensions/test_ragflow_index_live.py
+.venv/bin/python -m pytest -q agents_memory/memory tests/extensions/test_ragflow_index_live.py
 ```
 
 This runs the memory unit suite and the live file together. Expect the live file's three
@@ -159,7 +159,7 @@ tenant, and the tenant's datasets with it, when it ends.
 - `RagflowIndex` talks to RAGFlow's REST API with plain httpx. The repo venv has no
   `ragflow_sdk`.
 - To check the platform end to end (`search_documents` returning real `ragflow_corpus`
-  results), follow the pattern in `extensions/memory/test_server.py`: a rolled-back
+  results), follow the pattern in `agents_memory/memory/test_server.py`: a rolled-back
   `agents_memory` transaction, a minted `sk_am_` key, and `build_server()`, with
   `RAGFLOW_API_KEY` set and a seeded `dataset_id`.
 
@@ -215,8 +215,9 @@ must not be able to backdate the comparison.
 
 ## Agent app behind a reverse proxy — `AGENT_TRUSTED_PROXIES`
 
-The agent app (`:8009` by default) limits how many requests each client IP can make. The
-limiter is in `extensions/platform/rate_limit.py`. This section explains how it decides the
+The agent app (`:8009` by default) limits how many requests each caller can make: a request
+with a credential counts against that credential, any other request against the client IP.
+The limiter is in `agents_memory/platform/rate_limit.py`. This section explains how it decides the
 client IP when a reverse proxy sits in front of the app.
 
 By default the client IP is the address of whoever opened the connection

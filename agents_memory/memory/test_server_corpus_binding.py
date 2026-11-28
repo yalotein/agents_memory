@@ -1,0 +1,458 @@
+"""Tests for the corpus tenant<->dataset binding (gap 3 of the wedge audit).
+
+``search_documents`` and the upload/parse/list document tools must resolve the
+target dataset **server-side from the authenticated identity**, following the wedge
+write-through convention (``RagflowIndex.ensure_dataset(tenant)``) — the same
+resolution path ``upsert_memory`` uses.  A client ``dataset_id`` only selects among
+the identity's visible datasets (P11-5), so a foreign id never reaches RAGFlow.
+
+These tests inject a recording stub index (tenant -> dataset map) and drive the
+tools through real (rolled-back) ``api_keys`` rows, exactly like
+``test_server_corpus.py``.
+
+What is asserted here:
+  * **foreign/unknown id ignored** — the index seam only ever sees the identity's
+    own dataset (nothing leaks).
+  * **tenant resolution** — the identity's own tenant dataset; nothing is guessed
+    from env.
+  * **binding applies to all four tools** — upload/parse/documents/search_corpus.
+  * **degraded paths unchanged** — no-op index -> ``ragflow_not_configured``;
+    unresolvable tenant dataset -> honest degraded envelope; retrieval failure ->
+    ``ragflow_retrieval_failed``.
+  * **auth precedes RAGFlow** — a bad key is ``UNAUTHORIZED`` before the stub's
+    ``ensure_dataset`` is ever called.
+"""
+
+from __future__ import annotations
+
+import pytest
+import sqlalchemy as sa
+from _repo_test_support import owner_seed, requires_db
+from _server_test_support import _tool_fns
+
+from agents_memory.auth.apikey import generate_key
+from agents_memory.memory.repo import MemoryRepo
+from agents_memory.memory.server import build_server
+
+# Two self-consistent identities (tenant == user each — the 0005 api_keys
+# trigger rejects any other non-team key). A and B stay DISTINCT identities,
+# preserving the two-tenant corpus-binding isolation semantics.
+TENANT_A = "user_bind_a"
+USER_A = TENANT_A
+TENANT_B = "user_bind_b"
+USER_B = TENANT_B
+
+DS_A = "ds-tenant-a"
+DS_B = "ds-tenant-b"
+
+DEFAULT_DOC = {
+    "document_id": "doc-1",
+    "name": "notes.txt",
+    "run": "UNSTART",
+    "chunk_count": 0,
+    "dataset_id": DS_A,
+}
+
+
+class StubBoundIndex:
+    """Recording stand-in for the RagflowIndex seam with tenant-bound datasets.
+
+    ``ensure_dataset`` resolves (and records) the tenant -> dataset mapping the
+    same way the real index does; a tenant missing from the map degrades to
+    ``None`` exactly like ``RagflowIndex.ensure_dataset`` on RAGFlow failure.
+    """
+
+    is_noop = False
+
+    def __init__(self, tenant_datasets: dict[str, str] | None = None) -> None:
+        self._tenant_datasets = tenant_datasets or {TENANT_A: DS_A, TENANT_B: DS_B}
+        self.ensure_calls: list[str] = []
+        self.upload_calls: list[dict] = []
+        self.parse_calls: list[dict] = []
+        self.list_calls: list[dict] = []
+        self.search_calls: list[tuple[str, str, int]] = []
+        self.search_result: dict = {
+            "degraded": False,
+            "results": [
+                {
+                    "source_ref": "notes.txt",
+                    "document_id": "doc-1",
+                    "dataset_id": DS_A,
+                    "content": "the flange extends radially",
+                    "score": 0.91,
+                }
+            ],
+        }
+        self.upload_result: dict | None = dict(DEFAULT_DOC)
+        self.parse_result: dict | None = {
+            "document_id": "doc-1",
+            "run": "DONE",
+            "chunk_count": 3,
+            "progress_msg": None,
+        }
+        self.list_result: dict | None = {
+            "total": 1,
+            "documents": [
+                {
+                    "document_id": "doc-1",
+                    "name": "notes.txt",
+                    "run": "DONE",
+                    "chunk_count": 3,
+                    "progress_msg": None,
+                }
+            ],
+        }
+
+    def ensure_dataset(self, tenant: str) -> str | None:
+        self.ensure_calls.append(tenant)
+        return self._tenant_datasets.get(tenant)
+
+    def upload_document(self, dataset_id: str, filename: str, content: bytes) -> dict | None:
+        self.upload_calls.append(
+            {"dataset_id": dataset_id, "filename": filename, "content": content}
+        )
+        return self.upload_result
+
+    def parse_document(self, dataset_id: str, document_id: str, **kwargs: object) -> dict | None:
+        self.parse_calls.append({"dataset_id": dataset_id, "document_id": document_id})
+        return self.parse_result
+
+    def list_documents(self, dataset_id: str, **kwargs: object) -> dict | None:
+        self.list_calls.append({"dataset_id": dataset_id})
+        return self.list_result
+
+    find_dataset = ensure_dataset  # read-only resolution (P11-5); recorded alike
+
+    def search_corpus(self, tenant: str, question: str, top_k: int = 5, **_kw: object) -> dict:
+        self.search_calls.append((tenant, question, top_k))
+        return self.search_result
+
+
+class NoopBoundIndex:
+    """Stand-in for the unconfigured (no RAGFLOW_API_KEY) index — every seam
+    method must stay untouched; the server-side gate must catch it first."""
+
+    is_noop = True
+
+    def ensure_dataset(self, tenant: str) -> None:
+        raise AssertionError("no-op index must never be asked to resolve a dataset")
+
+    def upload_document(self, *args: object, **kwargs: object) -> None:
+        raise AssertionError("no-op index must never be called")
+
+    def parse_document(self, *args: object, **kwargs: object) -> None:
+        raise AssertionError("no-op index must never be called")
+
+    def list_documents(self, *args: object, **kwargs: object) -> None:
+        raise AssertionError("no-op index must never be called")
+
+
+# --------------------------------------------------------------------------
+# Fixtures (same rolled-back recipe as test_server.py / test_server_corpus.py).
+# --------------------------------------------------------------------------
+
+
+@owner_seed
+def _insert_key(conn: sa.Connection, tenant: str, user: str) -> str:
+    plaintext, key_hash = generate_key()
+    conn.execute(
+        sa.text(
+            """
+            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+            VALUES (:h, :t, :u, 'active')
+            """
+        ),
+        {"h": key_hash, "t": tenant, "u": user},
+    )
+    return plaintext
+
+
+@pytest.fixture
+def api_key(conn: sa.Connection) -> str:
+    """An active key for tenant A."""
+    return _insert_key(conn, TENANT_A, USER_A)
+
+
+@pytest.fixture
+def api_key_b(conn: sa.Connection) -> str:
+    """An active key for a DIFFERENT tenant B."""
+    return _insert_key(conn, TENANT_B, USER_B)
+
+
+@pytest.fixture
+def bound_tools(repo: MemoryRepo):
+    """The four corpus tools wired to a tenant-bound recording stub index."""
+    stub = StubBoundIndex()
+    mcp = build_server(repo=repo, index=stub)
+    tools = _tool_fns(mcp)
+    yield tools, stub
+
+
+def _is_error(result: dict, code: str | None = None) -> bool:
+    if "error" not in result:
+        return False
+    return code is None or result["error"]["code"] == code
+
+
+# --------------------------------------------------------------------------
+# corpus_upload binding
+# --------------------------------------------------------------------------
+
+
+@requires_db
+def test_upload_same_tenant_dataset_accepted(bound_tools, api_key):
+    tools, stub = bound_tools
+    res = tools["upload_document"](
+        filename="notes.txt", content="hello", dataset_id=DS_A, api_key=api_key
+    )
+    assert not _is_error(res), res
+    assert res["dataset_id"] == DS_A
+    assert stub.ensure_calls == [TENANT_A]
+    assert stub.upload_calls[0]["dataset_id"] == DS_A
+
+
+@requires_db
+@pytest.mark.parametrize("foreign", [DS_B, "ds-unknown"])
+def test_upload_foreign_dataset_is_not_found(bound_tools, api_key, foreign):
+    """A foreign id is ignored: the upload lands in the identity's own dataset."""
+    tools, stub = bound_tools
+    res = tools["upload_document"](
+        filename="notes.txt", content="hello", dataset_id=foreign, api_key=api_key
+    )
+    assert res["dataset_id"] == DS_A, res
+    # The foreign id is never probed against the index seam — nothing leaks.
+    assert [c["dataset_id"] for c in stub.upload_calls] == [DS_A]
+    assert stub.ensure_calls == [TENANT_A]
+
+
+@requires_db
+def test_upload_no_dataset_resolves_to_tenant_dataset(bound_tools, api_key):
+    tools, stub = bound_tools
+    res = tools["upload_document"](filename="notes.txt", content="hello", api_key=api_key)
+    assert not _is_error(res), res
+    assert stub.ensure_calls == [TENANT_A]
+    assert res["dataset_id"] == DS_A
+    assert stub.upload_calls[0]["dataset_id"] == DS_A
+
+
+@requires_db
+def test_upload_whitespace_dataset_counts_as_absent(bound_tools, api_key):
+    tools, _stub = bound_tools
+    res = tools["upload_document"](
+        filename="notes.txt", content="hello", dataset_id="   ", api_key=api_key
+    )
+    assert not _is_error(res), res
+    assert res["dataset_id"] == DS_A
+
+
+@requires_db
+def test_two_tenants_are_isolated(bound_tools, api_key, api_key_b):
+    """Tenant B cannot address tenant A's dataset by id: B always gets B's own."""
+    tools, stub = bound_tools
+    res = tools["upload_document"](
+        filename="n.txt", content="x", dataset_id=DS_A, api_key=api_key_b
+    )
+    assert res["dataset_id"] == DS_B, res
+    assert [c["dataset_id"] for c in stub.upload_calls] == [DS_B]
+
+
+# --------------------------------------------------------------------------
+# Binding applies to all four corpus tools
+# --------------------------------------------------------------------------
+
+
+@requires_db
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda t, k: t["upload_document"](
+            filename="a.txt", content="x", dataset_id=DS_B, api_key=k
+        ),
+        lambda t, k: t["parse_document"](document_id="doc-1", dataset_id=DS_B, api_key=k),
+        lambda t, k: t["list_documents"](dataset_id=DS_B, api_key=k),
+    ],
+    ids=["upload_document", "corpus_parse", "corpus_documents"],
+)
+def test_binding_applies_to_corpus_trio(bound_tools, api_key, call):
+    tools, stub = bound_tools
+    res = call(tools, api_key)
+    assert res["dataset_id"] == DS_A, res
+    calls = stub.upload_calls + stub.parse_calls + stub.list_calls
+    assert [c["dataset_id"] for c in calls] == [DS_A]
+
+
+@requires_db
+def test_binding_applies_to_search_corpus(bound_tools, api_key):
+    """search_corpus binds too: a foreign id never reaches the retrieval call."""
+    tools, stub = bound_tools
+    res = tools["search_documents"](query="flange", dataset_id=DS_B, api_key=api_key)
+    assert not _is_error(res), res
+    assert stub.ensure_calls == [TENANT_A]
+    assert all(h["dataset_id"] == DS_A for h in res["results"])
+
+
+@requires_db
+def test_search_corpus_same_tenant_dataset_retrieves(bound_tools, api_key):
+    tools, stub = bound_tools
+    res = tools["search_documents"](query="flange", dataset_id=DS_A, api_key=api_key)
+    assert not _is_error(res), res
+    assert res["source"] == "ragflow_corpus"
+    assert len(res["results"]) == 1
+    assert stub.search_calls == [(TENANT_A, "flange", 5)]
+    assert stub.ensure_calls == [TENANT_A]
+
+
+@requires_db
+def test_search_corpus_no_dataset_resolves_to_tenant(bound_tools, api_key):
+    tools, stub = bound_tools
+    res = tools["search_documents"](query="flange", api_key=api_key)
+    assert not _is_error(res), res
+    assert stub.search_calls == [(TENANT_A, "flange", 5)]
+    assert res["results"][0]["source_ref"] == "notes.txt"
+    assert res["results"][0]["dataset_id"] == DS_A
+
+
+@requires_db
+def test_search_corpus_hits_carry_document_and_dataset_refs(bound_tools, api_key):
+    """A corpus hit traces back to its corpus document: it carries the
+    ``document_id`` (resolvable via ``corpus_documents``) and ``dataset_id``
+    from the index hit, ranked in order, with a 400-char snippet.  Corpus
+    documents are NOT scoped memory — they honestly carry no
+    ``namespace``/``thread_id``."""
+    tools, stub = bound_tools
+    stub.search_result = {
+        "degraded": False,
+        "results": [
+            {
+                "source_ref": "notes.txt",
+                "document_id": "doc-42",
+                "dataset_id": DS_A,
+                "content": "x" * 500,
+                "score": 0.91,
+            },
+            {
+                "source_ref": "legacy.txt",
+                "document_id": "doc-43",
+                "dataset_id": DS_A,
+                "content": "legacy chunk shape",
+                "score": 0.7,
+            },
+        ],
+    }
+    res = tools["search_documents"](query="flange", api_key=api_key)
+    assert not _is_error(res), res
+    assert [r["rank"] for r in res["results"]] == [1, 2]
+    first, second = res["results"]
+    assert first["document_id"] == "doc-42"
+    assert first["dataset_id"] == DS_A
+    assert first["source_ref"] == "notes.txt"
+    assert len(first["snippet"]) == 400
+    assert first["score"] == 0.91
+    assert "namespace" not in first and "thread_id" not in first
+    assert second["document_id"] == "doc-43"
+    assert second["source_ref"] == "legacy.txt"
+
+
+# --------------------------------------------------------------------------
+# Degraded paths unchanged (binding failures are NOT_FOUND, not degraded).
+# --------------------------------------------------------------------------
+
+
+@requires_db
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda t, k: t["upload_document"](
+            filename="a.txt", content="x", dataset_id=DS_B, api_key=k
+        ),
+        lambda t, k: t["parse_document"](document_id="doc-1", dataset_id=DS_B, api_key=k),
+        lambda t, k: t["list_documents"](dataset_id=DS_B, api_key=k),
+        lambda t, k: t["search_documents"](query="flange", dataset_id=DS_B, api_key=k),
+    ],
+    ids=["upload_document", "corpus_parse", "corpus_documents", "search_corpus"],
+)
+def test_unconfigured_index_degrades_all_four(repo, api_key, call):
+    """No-op index -> honest degraded envelope for all four tools, even with a
+    foreign dataset_id (the gate precedes binding)."""
+    mcp = build_server(repo=repo, index=NoopBoundIndex())
+    tools = _tool_fns(mcp)
+    res = call(tools, api_key)
+    assert not _is_error(res), res
+    assert "degraded" not in res and res["warnings"][-1]["code"] == "RAGFLOW_UNCONFIGURED"
+
+
+@requires_db
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda t, k: t["upload_document"](filename="a.txt", content="x", api_key=k),
+        lambda t, k: t["parse_document"](document_id="doc-1", api_key=k),
+        lambda t, k: t["list_documents"](api_key=k),
+    ],
+    ids=["upload_document", "corpus_parse", "corpus_documents"],
+)
+def test_unresolvable_tenant_dataset_degrades_all_four(bound_tools, api_key, call):
+    """Resolution failure (index alive but tenant dataset unresolvable) is an
+    honest degraded envelope, not a fabricated result and not NOT_FOUND."""
+    tools, stub = bound_tools
+    stub._tenant_datasets = {}  # every resolution now degrades to None
+    res = call(tools, api_key)
+    assert not _is_error(res), res
+    assert "degraded" not in res and res["warnings"][-1]["code"] == "DATASET_UNAVAILABLE"
+    assert stub.upload_calls == []
+    assert stub.parse_calls == []
+    assert stub.list_calls == []
+
+
+@requires_db
+def test_search_without_any_dataset_is_empty_not_created(bound_tools, api_key):
+    """P11-5: a search never creates; no dataset means no results, not a degraded retrieval."""
+    tools, stub = bound_tools
+    stub._tenant_datasets = {}
+    res = tools["search_documents"](query="flange", api_key=api_key)
+    assert res["results"] == [] and "degraded" not in res and stub.search_calls == []
+
+
+@requires_db
+def test_search_corpus_retrieval_failure_still_degrades(bound_tools, api_key):
+    """A RAGFlow-side retrieval failure passes through as the degraded envelope."""
+    tools, stub = bound_tools
+    stub.search_result = {
+        "degraded": True,
+        "reason": "ragflow_corpus_retrieval_failed",
+        "results": [],
+    }
+    res = tools["search_documents"](query="flange", api_key=api_key)
+    assert not _is_error(res), res
+    assert "degraded" not in res and res["warnings"][-1]["code"] == "RAGFLOW_UNAVAILABLE"
+    assert res["source"] == "ragflow_corpus"
+    assert res["results"] == []
+
+
+# --------------------------------------------------------------------------
+# Auth failure precedes any RAGFlow call.
+# --------------------------------------------------------------------------
+
+
+@requires_db
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda t, k: t["upload_document"](
+            filename="a.txt", content="x", dataset_id=DS_A, api_key=k
+        ),
+        lambda t, k: t["parse_document"](document_id="doc-1", dataset_id=DS_A, api_key=k),
+        lambda t, k: t["list_documents"](dataset_id=DS_A, api_key=k),
+        lambda t, k: t["search_documents"](query="flange", dataset_id=DS_A, api_key=k),
+    ],
+    ids=["upload_document", "corpus_parse", "corpus_documents", "search_corpus"],
+)
+def test_bad_key_is_unauthorized_before_any_index_call(bound_tools, call):
+    tools, stub = bound_tools
+    bogus, _ = generate_key()
+    res = call(tools, bogus)
+    assert _is_error(res, "UNAUTHORIZED"), res
+    assert stub.ensure_calls == []
+    assert stub.upload_calls == []
+    assert stub.parse_calls == []
+    assert stub.list_calls == []

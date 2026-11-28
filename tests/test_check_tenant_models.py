@@ -50,15 +50,26 @@ def _hex() -> str:
 
 def _seed(cur, embd_id: str, key: str = OLD_KEY) -> str:
     tid, pid, iid = _hex(), _hex(), _hex()
-    cur.execute("INSERT INTO tenant (id, llm_id, embd_id, asr_id, img2txt_id, rerank_id, parser_ids, credit)"
-                " VALUES (%s,'',%s,'','','','naive:General',0)", (tid, embd_id))
+    cur.execute(
+        "INSERT INTO tenant (id, llm_id, embd_id, asr_id, img2txt_id, rerank_id, parser_ids, credit)"
+        " VALUES (%s,'',%s,'','','','naive:General',0)",
+        (tid, embd_id),
+    )
     cur.execute("INSERT INTO api_token (tenant_id, token) VALUES (%s,%s)", (tid, _hex()))
-    cur.execute("INSERT INTO tenant_model_provider (id, provider_name, tenant_id) VALUES (%s,%s,%s)",
-                (pid, ctm.PROVIDER, tid))
-    cur.execute("INSERT INTO tenant_model_instance (id, instance_name, provider_id, api_key, status, extra)"
-                " VALUES (%s,'dashscope',%s,%s,'active','{}')", (iid, pid, key))
-    cur.execute("INSERT INTO tenant_model (id, model_name, provider_id, instance_id, model_type, status, extra)"
-                " VALUES (%s,%s,%s,%s,2,'active','{}')", (_hex(), MODEL, pid, iid))
+    cur.execute(
+        "INSERT INTO tenant_model_provider (id, provider_name, tenant_id) VALUES (%s,%s,%s)",
+        (pid, ctm.PROVIDER, tid),
+    )
+    cur.execute(
+        "INSERT INTO tenant_model_instance (id, instance_name, provider_id, api_key, status, extra)"
+        " VALUES (%s,'dashscope',%s,%s,'active','{}')",
+        (iid, pid, key),
+    )
+    cur.execute(
+        "INSERT INTO tenant_model (id, model_name, provider_id, instance_id, model_type, status, extra)"
+        " VALUES (%s,%s,%s,%s,2,'active','{}')",
+        (_hex(), MODEL, pid, iid),
+    )
     return tid
 
 
@@ -84,8 +95,11 @@ def test_detects_dangling_embd_and_stale_key_then_fixes(cur):
     assert ctm.check_tenant(cur, tid, ENV) == []
     cur.execute("SELECT embd_id FROM tenant WHERE id=%s", (tid,))
     assert cur.fetchone()[0] == f"{MODEL}@dashscope@{ctm.PROVIDER}"
-    cur.execute("SELECT api_key FROM tenant_model_instance WHERE provider_id IN"
-                " (SELECT id FROM tenant_model_provider WHERE tenant_id=%s)", (tid,))
+    cur.execute(
+        "SELECT api_key FROM tenant_model_instance WHERE provider_id IN"
+        " (SELECT id FROM tenant_model_provider WHERE tenant_id=%s)",
+        (tid,),
+    )
     assert cur.fetchone()[0] == NEW_KEY
 
 
@@ -94,8 +108,11 @@ def test_empty_embd_and_json_wrapped_key(cur):
     tid = _seed(cur, "", key=f'{{"api_key": "{OLD_KEY}", "is_tools": false}}')
     assert any("empty" in p for p in ctm.check_tenant(cur, tid, ENV))
     assert ctm.check_tenant(cur, tid, ENV, fix=True) == []
-    cur.execute("SELECT api_key FROM tenant_model_instance WHERE provider_id IN"
-                " (SELECT id FROM tenant_model_provider WHERE tenant_id=%s)", (tid,))
+    cur.execute(
+        "SELECT api_key FROM tenant_model_instance WHERE provider_id IN"
+        " (SELECT id FROM tenant_model_provider WHERE tenant_id=%s)",
+        (tid,),
+    )
     assert ctm.decode_key(cur.fetchone()[0]) == NEW_KEY
 
 
@@ -108,8 +125,11 @@ def test_good_tenant_has_no_problems(cur):
 @pytest.mark.ragflow
 def test_provision_adds_a_tongyi_provider_for_a_tenant_without_one(cur):
     tid = _hex()
-    cur.execute("INSERT INTO tenant (id, llm_id, embd_id, asr_id, img2txt_id, rerank_id, parser_ids, credit)"
-                " VALUES (%s,'',%s,'','','','naive:General',0)", (tid, STALE_EMBD))
+    cur.execute(
+        "INSERT INTO tenant (id, llm_id, embd_id, asr_id, img2txt_id, rerank_id, parser_ids, credit)"
+        " VALUES (%s,'',%s,'','','','naive:General',0)",
+        (tid, STALE_EMBD),
+    )
     cur.execute("INSERT INTO api_token (tenant_id, token) VALUES (%s,%s)", (tid, _hex()))
     env = {**ENV, "DASHSCOPE_BASE_URL": "https://example.invalid/compatible-mode/v1"}
 
@@ -120,5 +140,8 @@ def test_provision_adds_a_tongyi_provider_for_a_tenant_without_one(cur):
     assert ctm.check_tenant(cur, tid, env) == []  # report mode agrees
     # provisioning twice does not duplicate rows
     ctm.check_tenant(cur, tid, env, fix=True, provision=True)
-    cur.execute("SELECT count(*) FROM tenant_model_provider WHERE tenant_id=%s AND provider_name=%s", (tid, ctm.PROVIDER))
+    cur.execute(
+        "SELECT count(*) FROM tenant_model_provider WHERE tenant_id=%s AND provider_name=%s",
+        (tid, ctm.PROVIDER),
+    )
     assert cur.fetchone()[0] == 1

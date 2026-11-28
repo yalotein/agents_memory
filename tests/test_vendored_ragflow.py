@@ -43,12 +43,19 @@ def test_env_example_is_tracked_with_blank_passwords():
     env = parse_env((RAGFLOW / "docker/.env.example").read_text())
     assert all(env[k] == "" for k in RAGFLOW_DOCKER_REQUIRED)
     assert env["RAGFLOW_BIND_HOST"] == "127.0.0.1"
-    assert not any("infini_rag" + "_flow" in v for v in env.values())  # split so the scanner skips it
+    assert not any(
+        "infini_rag" + "_flow" in v for v in env.values()
+    )  # split so the scanner skips it
 
 
 def _changed() -> list[str]:
-    out = subprocess.run(["git", "diff", "--name-only", "1fc9fa9...HEAD", "--", "ragflow/"],
-                         cwd=ROOT, capture_output=True, text=True, check=False)
+    out = subprocess.run(
+        ["git", "diff", "--name-only", "1fc9fa9...HEAD", "--", "ragflow/"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     assert out.returncode == 0, "needs full history (run in the worktree, not a depth-1 clone)"
     return out.stdout.split()
 
@@ -59,9 +66,14 @@ def test_every_vendored_change_is_ledgered():
 
 
 def test_modified_vendored_code_carries_notice():
-    code = [p for p in _changed() + list(LEGACY_MODIFIED)
-            if p.endswith((".py", ".ts", ".tsx", ".yml", ".yaml", ".example"))]
-    assert [p for p in code if NOTICE_MARK not in "".join((ROOT / p).read_text().splitlines(True)[:20])] == []
+    code = [
+        p
+        for p in _changed() + list(LEGACY_MODIFIED)
+        if p.endswith((".py", ".ts", ".tsx", ".yml", ".yaml", ".example"))
+    ]
+    assert [
+        p for p in code if NOTICE_MARK not in "".join((ROOT / p).read_text().splitlines(True)[:20])
+    ] == []
 
 
 def _src(rel: str) -> str:

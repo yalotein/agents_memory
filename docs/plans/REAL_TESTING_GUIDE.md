@@ -183,7 +183,7 @@ import datetime
 payload = {
     "sub": "test-user-id",
     "role": "authenticated",
-    "exp": datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30)
+    "exp": datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30),
 }
 
 # Use your JWT_SECRET
@@ -230,10 +230,7 @@ JWT = "your-jwt-token"
 # Call a RAGFlow tool directly (no JWT needed)
 response = requests.post(
     f"{BASE_URL}/ragflow/call",
-    json={
-        "name": "ragflow_sessions_ask",
-        "arguments": {"question": "What is a multi-agent?"}
-    }
+    json={"name": "ragflow_sessions_ask", "arguments": {"question": "What is a multi-agent?"}},
 )
 print(response.json())
 
@@ -241,10 +238,7 @@ print(response.json())
 response = requests.post(
     f"{BASE_URL}/chat",
     headers={"Authorization": f"Bearer {JWT}"},
-    json={
-        "message": "Hello",
-        "session_id": "test_001"
-    }
+    json={"message": "Hello", "session_id": "test_001"},
 )
 print(response.json())
 ```

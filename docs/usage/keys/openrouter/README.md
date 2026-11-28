@@ -14,7 +14,7 @@ The steps were last checked on 2026-11-19 with the model
 
 | Variable | Value | Notes |
 | --- | --- | --- |
-| `RAGFLOW_LLM_API_KEY` | The bare OpenRouter key (`sk-or-...`), with no quotes and no JSON | Secret. `scripts/secrets.sh` wraps it for RAGFlow and derives `OPENAI_API_KEY` and `MODERATOR_LLM_API_KEY` from it when those are placeholders |
+| `RAGFLOW_LLM_API_KEY` | The bare OpenRouter key (`sk-or-...`), with no quotes and no JSON | Secret. `scripts/secrets.sh` wraps it for RAGFlow and derives `OPENAI_API_KEY` from it when it is a placeholder |
 | `OPENROUTER_CHAT_MODEL` | A model id from https://openrouter.ai/models | Not secret |
 | `RAGFLOW_LLM_BASE_URL` | `https://openrouter.ai/api/v1` | Template default |
 | `AM_AGENT_MODE` / `AM_AGENT_API_KEY` | `llm` / the same key | Docker platform only. Paid calls are an explicit opt-in, so the platform never reuses `RAGFLOW_LLM_API_KEY` by itself |

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from extensions.memory import migrate
+from agents_memory.memory import migrate
 
 # The real migrations/ chain, in lexicographic apply order.
 EXPECTED_MIGRATIONS = sorted(
@@ -66,7 +66,9 @@ def test_rollbacks_are_packaged_but_never_discovered() -> None:
     from fnmatch import fnmatch
 
     root = Path(migrate.__file__).parent
-    rollbacks = sorted(p.relative_to(root).as_posix() for p in (root / "migrations" / "rollback").glob("*.sql"))
+    rollbacks = sorted(
+        p.relative_to(root).as_posix() for p in (root / "migrations" / "rollback").glob("*.sql")
+    )
     assert "migrations/rollback/0011_revoke_removed_member_keys.down.sql" in rollbacks
     assert "migrations/rollback/0012_scope_datasets.down.sql" in rollbacks
     assert "migrations/rollback/0013_membership_lifecycle.down.sql" in rollbacks
@@ -76,9 +78,10 @@ def test_rollbacks_are_packaged_but_never_discovered() -> None:
     assert "migrations/rollback/0017_workspace_datasets.down.sql" in rollbacks
     # Every migration from 0011 on ships a rollback, and 0011-0014 are contiguous.
     numbered = sorted(int(Path(r).name[:4]) for r in rollbacks)
-    assert numbered[: 4] == [11, 12, 13, 14] and numbered == list(range(11, 11 + len(numbered)))
+    assert numbered[:4] == [11, 12, 13, 14] and numbered == list(range(11, 11 + len(numbered)))
     pyproject = tomllib.loads((root.parents[1] / "pyproject.toml").read_text())
-    patterns = pyproject["tool"]["setuptools"]["package-data"]["extensions.memory"]
+    patterns = pyproject["tool"]["setuptools"]["package-data"]["agents_memory.memory"]
+
     # setuptools globs per path segment: "migrations/*.sql" does not reach rollback/.
     def shipped(rel: str) -> bool:
         return any(
@@ -172,9 +175,9 @@ def test_main_status_returns_nonzero_when_no_migrations(
 
 def test_select_pending_stops_at_target() -> None:
     names = ["0017_workspace_datasets.sql", "0018_rls_prepare.sql", "0019_rls_enable.sql"]
-    assert migrate.select_pending(names, {"0017_workspace_datasets.sql"}, "0018_rls_prepare.sql") == [
-        "0018_rls_prepare.sql"
-    ]
+    assert migrate.select_pending(
+        names, {"0017_workspace_datasets.sql"}, "0018_rls_prepare.sql"
+    ) == ["0018_rls_prepare.sql"]
     assert migrate.select_pending(names, set(), None) == names
     with pytest.raises(ValueError, match="unknown migration: 9999.sql"):
         migrate.select_pending(names, set(), "9999.sql")
@@ -188,7 +191,8 @@ def test_main_unknown_target_exits_2(capsys: pytest.CaptureFixture[str]) -> None
 def test_every_migration_from_0011_ships_a_rollback() -> None:
     rollback = Path(migrate.__file__).parent / "migrations" / "rollback"
     missing = [
-        n for n in (r.name for r in migrate._discover())
+        n
+        for n in (r.name for r in migrate._discover())
         if int(n[:4]) >= 11 and not (rollback / f"{n[:-4]}.down.sql").is_file()
     ]
     assert missing == []

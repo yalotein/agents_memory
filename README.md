@@ -122,7 +122,7 @@ python scripts/platform_deploy.py create-user --email you@example.com
 ### 4. Create a team and add documents
 
 1. In the Workbench, click **Create team**.
-2. Open **Manage team** and add teammates by email. If you have not set up email, run
+2. On the new team's **Members** tab, add teammates by email. If you have not set up email, run
    `create-user` for each teammate first, and send them the link it prints.
 3. Open the team workspace. Upload a document, start parsing it, and when parsing
    finishes, ask about it in **Chats**.
@@ -131,13 +131,17 @@ Your teammates now see the same documents when they open the team.
 
 ### 5. Connect your AI assistant (optional)
 
-In the Workbench, open **Access keys** and create a key. Then add agents-memory to your
-assistant. For Claude Code:
+In the Workbench, open **Access keys** and create a key. Put it in the
+`AGENTS_MEMORY_API_KEY` environment variable of the shell you start your assistant from.
+Then add agents-memory to your assistant. For Claude Code:
 
 ```bash
 claude mcp add --transport http agents-memory http://127.0.0.1:18080/am/v1/mcp/ \
-  --header "Authorization: Bearer <your-key>"
+  --header 'Authorization: Bearer ${AGENTS_MEMORY_API_KEY}'
 ```
+
+Keep the single quotes: Claude Code saves `${AGENTS_MEMORY_API_KEY}` as written and reads the
+variable when it connects, so the key never lands in its config file.
 
 Your assistant can now search the workspace's documents and keep investigation notes.
 The [analyst guide](docs/RUNBOOK_ANALYST_DOGFOOD.md) shows a full working session.

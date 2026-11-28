@@ -34,11 +34,11 @@ from __future__ import annotations
 import importlib
 
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
-rl = importlib.import_module("extensions.platform.rate_limit")
-tracing = importlib.import_module("extensions.platform.tracing")
+rl = importlib.import_module("agents_memory.platform.rate_limit")
+tracing = importlib.import_module("agents_memory.platform.tracing")
 
 
 def _build_app(config: rl.MiddlewareConfig) -> FastAPI:
@@ -56,6 +56,26 @@ def _build_app(config: rl.MiddlewareConfig) -> FastAPI:
     @app.get("/flaky")
     def flaky():
         raise RuntimeError("simulated handler bug")
+
+    @app.get("/_internal/info")
+    def internal_info():
+        return {"ok": True}
+
+    @app.get("/me")
+    def me(request: Request):
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or token.strip() != "good":
+            raise HTTPException(401)
+        request.state.authenticated = True  # what require_live_principal sets
+        return {"ok": True}
+
+    @app.post("/redeem")
+    def redeem():  # like /auth/password: never reads Authorization, refuses a bad token with 400
+        raise HTTPException(400)
+
+    @app.get("/ready")
+    def ready():
+        return {"status": "ready"}
 
     rl.add_rate_limiting(app, config)
     return app
@@ -127,7 +147,79 @@ def test_health_and_internal_routes_bypass_breaker() -> None:
 
     assert client.get("/flaky").status_code == 500  # trips the breaker
     assert client.get("/health").status_code == 200
-    assert client.get("/_internal/rate_limit_stats").status_code == 200
+    assert client.get("/_internal/info").status_code == 200
+
+
+def test_limiter_statistics_have_no_route() -> None:
+    """MSEC-09: per-caller counters are not served to anyone; tests read middleware.get_stats()."""
+    client = _quiet_client(_build_app(rl.MiddlewareConfig(ip_limit_per_minute=1)))
+    assert client.get("/_internal/rate_limit_stats").status_code == 404
+
+
+def test_platform_probes_are_never_limited(monkeypatch: pytest.MonkeyPatch) -> None:
+    """MCQ-01 / R7: with the shipped defaults the 30th fast /health was 429; probes are exempt now."""
+    for name in (
+        "RATE_LIMIT_PER_SECOND",
+        "RATE_LIMIT_PER_MINUTE",
+        "RATE_LIMIT_BURST_SIZE",
+        "RATE_LIMIT_IP_PER_MINUTE",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    from agents_memory.platform.app import create_app
+
+    client = TestClient(create_app())
+    assert [client.get("/health").status_code for _ in range(100)] == [200] * 100
+
+
+def test_limits_count_callers_not_places() -> None:
+    """Two credentials behind one address get two budgets; bearers refused with 401 are charged to the address,
+    so inventing bearers cannot dodge the per-address limit."""
+    client = _quiet_client(
+        _build_app(rl.MiddlewareConfig(circuit_breaker_enabled=False, ip_limit_per_minute=3))
+    )
+    assert (
+        rl.MiddlewareConfig().rate_limit_enabled is False
+    )  # the shared bucket is off unless configured
+    for _ in range(3):
+        assert client.get("/me", headers={"Authorization": "Bearer good"}).status_code == 200
+    assert client.get("/me", headers={"Authorization": "Bearer good"}).json()["error"][
+        "details"
+    ] == {"limit_type": "credential"}
+    assert client.get("/ok").status_code == 200  # the address still has its own budget
+    for _ in range(2):
+        assert client.get("/me", headers={"Authorization": "Bearer other"}).status_code == 401
+    # The address spent its budget on three refused bearers: a fresh invented one is refused before auth.
+    assert client.get("/me", headers={"Authorization": "Bearer fresh"}).json()["error"][
+        "details"
+    ] == {"limit_type": "ip"}
+    assert client.get("/ok").status_code == 429
+
+
+def test_bearer_variants_share_one_budget_and_unauthenticated_bearers_charge_the_address() -> None:
+    """F1: case and spacing variants of one token are one budget; a bearer that did not authenticate is charged
+    to the address even when the route answers 400, not 401."""
+    client = _quiet_client(
+        _build_app(rl.MiddlewareConfig(circuit_breaker_enabled=False, ip_limit_per_minute=3))
+    )
+    for header in ("Bearer good", "bearer good", "BEARER  good", "BeArEr good"):
+        client.get("/me", headers={"Authorization": header})
+    assert client.get("/me", headers={"Authorization": "Bearer good"}).json()["error"][
+        "details"
+    ] == {"limit_type": "credential"}
+    assert [
+        client.post("/redeem", headers={"Authorization": f"Bearer x{i}"}).status_code
+        for i in range(4)
+    ] == [400, 400, 400, 429]
+    assert client.get("/ok").status_code == 429
+
+
+def test_ready_is_limited_for_untrusted_callers() -> None:
+    """/ready queries the database: only loopback and trusted proxies probe it without a limit."""
+    config = rl.MiddlewareConfig(circuit_breaker_enabled=False, ip_limit_per_minute=2)
+    probe = TestClient(_build_app(config), client=("127.0.0.1", 5000))
+    assert [probe.get("/ready").status_code for _ in range(5)] == [200] * 5
+    public = _quiet_client(_build_app(config))
+    assert [public.get("/ready").status_code for _ in range(3)] == [200, 200, 429]
 
 
 def test_breaker_is_scoped_per_route_path() -> None:
@@ -173,6 +265,82 @@ def test_parameterized_paths_share_one_template_breaker() -> None:
     assert "retry-after" in tripped.headers
 
     assert list(middleware.circuit_breakers) == ["/teams/{team_id}"]
+
+
+def _scope(method: str, path: str) -> dict:
+    return {
+        "type": "http",
+        "method": method,
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "scheme": "http",
+        "headers": [],
+        "client": ("127.0.0.1", 1),
+        "server": ("testserver", 80),
+    }
+
+
+def test_an_included_router_is_matched_by_its_routes_templates() -> None:
+    """REL-02, in the shape the platform app has: ``app.include_router(router, prefix="/am/v1")``
+    puts one entry with no ``path`` of its own into ``app.routes``. Skipped, every concrete path
+    under it was a breaker of its own and no template ever collected a burst."""
+    inner = APIRouter()
+
+    @inner.get("/items/{item_id}")
+    def item(item_id: str):
+        return {}
+
+    outer = APIRouter()
+    outer.include_router(inner, prefix="/nested")
+
+    @outer.get("/teams/{team_id}/members")
+    def members(team_id: str):
+        return {}
+
+    @outer.delete("/teams/{team_id}/members", status_code=204)
+    def remove(team_id: str):
+        return None
+
+    app = FastAPI()
+    app.include_router(outer, prefix="/am/v1")
+    middleware = rl.RateLimitMiddleware(rl.MiddlewareConfig(), app=app)
+    assert any(not isinstance(getattr(r, "path", None), str) for r in app.routes)  # the shape
+
+    template = middleware._match_route_template
+
+    assert template(Request(_scope("GET", "/am/v1/teams/team_a/members"))) == (
+        "/am/v1/teams/{team_id}/members"
+    )
+    assert template(Request(_scope("DELETE", "/am/v1/teams/team_b/members"))) == (
+        "/am/v1/teams/{team_id}/members"
+    )
+    assert template(Request(_scope("PATCH", "/am/v1/teams/team_b/members"))) == (
+        "/am/v1/teams/{team_id}/members"
+    )  # a 405 belongs to that route too
+    assert (
+        template(Request(_scope("GET", "/am/v1/nested/items/7"))) == "/am/v1/nested/items/{item_id}"
+    )
+    assert template(Request(_scope("GET", "/am/v1/no/such/route"))) is None
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "scope_key"),
+    [
+        ("GET", "/am/v1/teams/team_a/members", "/am/v1/teams/{team_id}/members"),
+        ("POST", "/am/v1/tools/recall", "/am/v1/tools/{mcp}"),
+        ("POST", "/am/v1/mcp/", "/am/v1/mcp"),
+        ("GET", "/health", "/health"),
+        ("GET", "/am/v1/no/such/route", "/am/v1/no/such/route"),  # a 404 keeps its raw path
+    ],
+)
+def test_the_wired_app_is_matched_by_template(method: str, path: str, scope_key: str) -> None:
+    from agents_memory.platform import app as app_module
+
+    middleware = rl.RateLimitMiddleware(rl.MiddlewareConfig(), app=app_module.create_app())
+
+    assert middleware._resolve_breaker_scope(Request(_scope(method, path))) == scope_key
 
 
 def test_unknown_paths_fall_back_to_raw_path_breakers() -> None:
@@ -272,3 +440,32 @@ async def test_ip_limiter_table_is_bounded(monkeypatch: pytest.MonkeyPatch) -> N
     assert len(middleware.ip_limiters) == 5
     # LRU keeps the five most recently seen IPs.
     assert list(middleware.ip_limiters) == [f"198.51.100.{i}" for i in range(15, 20)]
+
+
+def test_live_principal_marks_the_request_authenticated(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the mark every signed-in request would also spend its address's budget."""
+    from fastapi import Depends
+
+    from agents_memory.auth.apikey import Identity
+    from agents_memory.platform.auth import live_principal
+
+    monkeypatch.setattr(
+        live_principal, "_resolve_key", lambda credential: Identity(tenant="u1", user="u1")
+    )
+    app = FastAPI()
+
+    @app.get("/who")
+    def who(auth=Depends(live_principal.require_live_principal)):
+        return {"ok": True}
+
+    rl.add_rate_limiting(
+        app, rl.MiddlewareConfig(circuit_breaker_enabled=False, ip_limit_per_minute=2)
+    )
+    client = _quiet_client(app)
+    assert [
+        client.get("/who", headers={"Authorization": f"Bearer sk_am_k{i}"}).status_code
+        for i in range(3)
+    ] == [200] * 3
+    assert (
+        client.get("/ok").status_code == 404
+    )  # the address budget is untouched: no route, not 429

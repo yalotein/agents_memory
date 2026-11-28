@@ -13,13 +13,13 @@ Ignore those: derive paths from the repo root, and use port **8009** for the age
 A root `pyproject.toml` makes the repo pip-installable:
 
 ```bash
-pip install -e .[dev]        # core (fastapi, pydantic, requests, mcp<2, …) + dev (ruff, pytest, httpx, pyyaml, uvicorn)
+pip install -e ".[dev]"      # core (fastapi, pydantic, requests, mcp<2, …) + dev (ruff, pytest, httpx, pyyaml, uvicorn)
 ruff check .                 # lint (ragflow/ excluded via [tool.ruff])
 pytest                       # testpaths: see pyproject.toml; ragflow/ excluded
 ```
 
 The first command installs the package and its development tools, which makes the platform
-modules importable as `extensions.platform.*`. `ruff check .` should print `All checks
+modules importable as `agents_memory.platform.*`. `ruff check .` should print `All checks
 passed!`. `pytest` runs the test roots below; without a test database, the DB-backed tests
 are reported as skipped.
 
@@ -34,12 +34,12 @@ collects:
 | Root | Holds |
 |---|---|
 | `tests/` (including `tests/extensions/` and `tests/security/`) | platform, gateway, deployment, RAGFlow index and secret-scanner tests |
-| `extensions/memory` | the memory service: repository, MCP server, CLI, migrations, Workbench API |
-| `extensions/auth` | key-auth library (no test modules today; kept as a root so new ones are collected) |
-| `extensions/platform` | platform app routes, credential endpoints, gateway sessions |
-| `extensions/testing` | A2A demo-agent contract and benchmarks |
+| `agents_memory/memory` | the memory service: repository, MCP server, CLI, migrations, Workbench API |
+| `agents_memory/auth` | key-auth library (no test modules today; kept as a root so new ones are collected) |
+| `agents_memory/platform` | platform app routes, credential endpoints, gateway sessions |
+| `agents_memory/testing` | A2A demo-agent contract and benchmarks |
 
-`extensions/claude-code-skills/agents-memory` (the memory Skill) is also a test root; its
+`agents_memory/claude-code-skills/agents-memory` (the memory Skill) is also a test root; its
 live selftest tests are in `tests/test_memory_skill_selftest.py`. `ragflow/` is excluded.
 
 **Database tests.** Tests that need Postgres run only when `AGENTS_MEMORY_TEST_QA_DSN`
@@ -63,16 +63,19 @@ decided in the
 
 | Step | Runs |
 |---|---|
-| `ruff` | `ruff check .` |
+| `ruff` | `ruff check .` (with `E501` at 120 columns), then `ruff format --check .` (code wrapped at 100) |
+| `lock` | `uv lock --check`, then a fresh `uv export --frozen --extra agent --no-dev --no-emit-project` must equal `deploy/requirements.platform.lock`, so the image lock cannot drift from `uv.lock` |
 | `secrets` | `scripts/security/scan_secrets.py --tracked --fail-on-defaults` |
 | `collect` | `pytest --collect-only -q` |
-| `unit` | `pytest -m "not e2e and not ragflow" --cov=extensions --cov-fail-under=$COV_FLOOR`, with the QA DSNs and `AGENTS_MEMORY_REQUIRE_DB` unset |
-| `memory-gates` | `scripts/ci/run_memory_gates.sh` (provision, migrate, `pytest extensions/memory extensions/auth`) |
-| `platform-db` | `pytest -m "not e2e and not ragflow" tests extensions/platform extensions/testing` |
-| `e2e` | `pytest -m e2e` |
-| `coverage` | `coverage report --fail-under=$COV_COMBINED_FLOOR` over the data the `unit` step starts and the three DB steps append to (`PYTEST_ADDOPTS=--cov=extensions --cov-append`) |
-| `js` | `node --input-type=module --check` on every `extensions/memory/web/*.js` |
-| `image` | on a fresh `git clone --depth 1` of `HEAD`: compose `config` for the platform and test stacks, `docker build -f deploy/Dockerfile.platform`, a check that the image holds `/app/ragflow/web/dist/index.html`, and `docker compose -f deploy/docker-compose.test.yml build` |
+| `unit` | `pytest -m "not e2e and not ragflow and not browser" --cov=agents_memory --cov-fail-under=$COV_FLOOR`, with the QA DSNs and `AGENTS_MEMORY_REQUIRE_DB` unset |
+| `memory-gates` | `scripts/ci/run_memory_gates.sh` (provision, migrate, `pytest agents_memory/memory agents_memory/auth`) |
+| `platform-db` | `pytest -m "not e2e and not ragflow and not browser" tests agents_memory/platform agents_memory/testing` |
+| `e2e` | `pytest -rs -m "e2e or ragflow"`; the summary quotes every skip reason under the `e2e` line, so a skipped live or browser test is visible. With `AM_UI_E2E=1` the browser suite imports Playwright directly, so a missing package is an error, not a skip |
+| `restore` | `scripts/ci/restore_drill.sh`: the database half of the [restore runbook](../usage/platform-deployment.md#database-backup-and-clean-target-restore-partial-coverage) on its own throwaway Postgres on `GATE_PG_PORT + 1`; the restored dump must equal the source |
+| `ad-contract` | The memory contract with agents_debate, its consumer (design 12 section 9.9 of agents_debate's rescue plan): agents_debate's `scripts/gate_contract.sh` from the checkout at `GATE_AD_ROOT`, in that checkout's `.venv`, with none of this gate's settings. It starts its own throwaway Postgres on `GATE_PG_PORT + 1` after `restore` is done with that port, serves this checkout on loopback, provisions agents_debate, and runs `tests/contract/test_memory_front_door.py` there: a host publishes a debate through this platform's HTTP tools, a team member recalls it and sees its sources in the Workbench (Chromium), a non-member is refused, a repeat writes nothing, a related Chinese topic recalls it by title. Without such a checkout the step is `SKIP` with `SKIPPED: GATE_AD_ROOT` and the reason; without a container runtime, `SKIPPED: C`. Either skip makes the result `INCOMPLETE`, not `PASS`. A host with no agents_debate checkout opts out with `GATE_AD_ROOT=none`: a visible `SKIP` that does not block the result. The detail line names the agents_debate commit it ran from and whether that tree was dirty |
+| `coverage` | `coverage report --fail-under=$COV_COMBINED_FLOOR` over the data the `unit` step starts and the three DB steps append to (`PYTEST_ADDOPTS=--cov=agents_memory --cov-append`) |
+| `js` | `node --input-type=module --check` on every `agents_memory/memory/web/*.js`, then the keyboard walk: `pytest -m browser tests/test_workbench_keyboard_walk.py` runs the static Workbench in Chromium against a mocked API, in en and zh, light and dark, at 1440 and 390 px. On every screen Tab must reach every shown control with a visible focus ring, text must meet WCAG AA contrast and no raw locale key may show; the new-key dialog must refuse Escape, keep focus inside and close only on "I saved it", leaving no key on the page. If Chromium cannot start the step fails with `Playwright or its Chromium is missing`; it never skips |
+| `image` | on a fresh `git clone --depth 1` of `HEAD`: compose `config` for the platform and test stacks, `docker build -f deploy/Dockerfile.platform`, a check that the image holds `/app/ragflow/web/dist/index.html`, a `python -c` that imports the four entry modules (`agents_memory.platform.app`, `agents_memory.platform.gateway.app`, `agents_memory.memory.retention_job`, `agents_memory.memory.ragflow_tenants_cli`) and calls both `create_app()`, and `docker compose -f deploy/docker-compose.test.yml build`. Each tag the step builds (`agents-memory-platform:gate` and the test stack's images) is looked up before the build; the image a rebuild replaced is removed after it, unless a container still uses it, so gate runs do not pile up dangling images |
 
 The three DB steps (`memory-gates`, `platform-db`, `e2e`) run with
 `AGENTS_MEMORY_REQUIRE_DB=1`; `coverage` counts as a DB step for `--no-db`. Every step runs
@@ -81,7 +84,7 @@ even after an earlier one fails, and each writes `<step>.log` under
 
 ### Options and settings
 
-- `--fast` skips `image`; `--no-db` skips the three DB steps and `coverage`; `--only STEP`
+- `--fast` skips `image`; `--no-db` skips the three DB steps, `restore`, `ad-contract` and `coverage`; `--only STEP`
   runs one step. Any other argument prints usage.
 - `COV_FLOOR` (default 56) is the coverage floor for the DB-free `unit` step. It was set on
   2026-11-21 from a measured 58.18%, minus 2; it is lower than before because the 0.3.0
@@ -89,21 +92,31 @@ even after an earlier one fails, and each writes `<step>.log` under
   the `unit` step leaves out.
 - `COV_COMBINED_FLOOR` (default 87) is the floor for the unit and DB steps together, which
   measured 89.98% on 2026-11-21, minus 2.
-- `PY` (default `.venv/bin/python`), `C` (the Apple Container CLI, default
-  `~/.codex/apple-container/Payload/bin/container`), `GATE_PG_PORT` (default 55433).
+- `PY` (default `.venv/bin/python`), `C` (the container runtime: `container` on `PATH`, else
+  `docker`, else `~/.codex/apple-container/Payload/bin/container`), `GATE_PG_PORT` (default 55433),
+  `GATE_AD_ROOT` (an agents_debate checkout with its own `.venv`; default `../agents_debate`).
 - **Database.** With `AGENTS_MEMORY_TEST_QA_DSN` exported, the DB steps use your QA
   environment as it is. In that case also export `SUPERUSER_DSN`,
   `AGENTS_MEMORY_MIGRATE_DSN`, `AGENTS_MEMORY_DSN`, `PGHOST`, `PGPORT`, `AM_MIGRATE_PW` and
   `AM_APP_PW`, which `run_memory_gates.sh` requires. Otherwise the gate starts a throwaway
-  Apple Container `postgres:16` on `127.0.0.1:$GATE_PG_PORT` with throwaway credentials,
-  provisions and migrates it, and removes it on exit.
+  `postgres:16` container on `127.0.0.1:$GATE_PG_PORT` with throwaway credentials,
+  provisions the `am_app`, `am_migrate` and `am_maint` roles, migrates it, and removes it on
+  exit. If it does not answer within 60 s, the gate prints the tail of the container's own
+  log (a full disk shows there) before the DB steps fail. `AGENTS_MEMORY_MAINT_DSN` points at `am_maint`, so the maintenance jobs' tests run
+  as the maintenance role, as deployed.
 
 ### Prerequisites
 
-- `.venv` with `pip install -e .[dev]`
+- `.venv` with `pip install -e ".[dev]"`
 - `psql`
-- Apple Container, or an exported QA DSN
+- `uv` on `PATH` for the `lock` step
+- A container runtime (`container` or `docker`), or an exported QA DSN (the `restore` step
+  always needs a container runtime)
+- Chromium for Playwright (`.venv/bin/python -m playwright install chromium` after the dev
+  install) for the `js` step's keyboard walk and the browser suite (`AM_UI_E2E=1`)
 - Node 20+ for the `js` step
+- For `ad-contract`: an agents_debate checkout with `uv sync --all-extras` done and Chromium for
+  its Playwright, and `openssl` and `curl` on `PATH`
 - Docker with the Compose plugin for the `image` step. If your Compose plugin is too old for
   the compose files, put a newer standalone `docker-compose` first on `PATH` behind a
   `docker` shim; if buildx is older than 0.17, also export
@@ -111,8 +124,9 @@ even after an earlier one fails, and each writes `<step>.log` under
 
 ### Result
 
-Exit codes: `0` every step passed or was skipped, `1` at least one step failed, `2` usage
-error.
+Exit codes: `0` every step passed or was skipped by a flag (`--only`, `--fast`, `--no-db`) or
+by `GATE_AD_ROOT=none`; `1` at least one step failed, or a step was skipped for a missing
+setting (`SKIPPED: <key>`, result `INCOMPLETE`); `2` usage error.
 
 The output ends with a summary block that release changelogs paste verbatim:
 
@@ -137,19 +151,23 @@ equivalent of the steps is in
 
 `scripts/acceptance/run.sh` is the live acceptance suite. Since 0.2.2 it decides whether a
 release is good (the *release oracle*). Every tag needs `gate_local.sh` above plus two
-passes in a row of:
+passes in a row, within at most three release runs of the tagged commit, of:
 
 ```bash
 bash scripts/acceptance/run.sh --fleet up --require all
 ```
 
-Each pass must end in `ACCEPTANCE PASS ... scenarios=8/8 not_configured=0 ... residue=0`.
+Each pass must end in
+`ACCEPTANCE PASS ... scenarios=10/10 selected=all not_configured=0 ... residue=0`, and the
+second in `release=tag`. A failed run may be repeated only when every failed scenario
+names a provider fault the product logged; any other failure blocks the tag for that commit
+([the release rule](../usage/acceptance.md#the-release-rule)).
 
 The suite starts its own platform and gateway on free loopback ports, against the QA
-Postgres and RAGFlow. It drives four test personas over every surface in eight scenarios
+Postgres and RAGFlow. It drives four test personas over every surface in ten scenarios
 (`personas`, `repros`, `documents`, `investigations`, `assistant`, `a2a`, `retention`,
-`login`), caps model calls and tokens, and writes private, redacted evidence under
-`.acceptance/<run id>/`. Flags, exit codes, cost limits and the `secrets.env` names each
+`login`, `tenancy`, `datasets`), caps model calls and tokens, and writes private, redacted
+evidence under `.acceptance/<run id>/`. Flags, exit codes, cost limits and the `secrets.env` names each
 scenario needs are in [usage/acceptance.md](../usage/acceptance.md). Tests of the suite
 itself, which need no live services, are in `tests/acceptance/`.
 
@@ -212,8 +230,8 @@ What to expect:
 ## Path B: the three-agent A2A demo
 
 This path runs the agent-to-agent channel on its own: three demo agents, no document search,
-and in-memory chat history. It works today. The protocol is described in
-[`multi-agent-a2a.md`](multi-agent-a2a.md).
+and in-memory chat history. It works today. The dialect is private, not A2A 1.0, and the
+fleet is frozen (no new features); it is described in [`multi-agent-a2a.md`](multi-agent-a2a.md).
 
 Run it after the [Secrets](#secrets-single-file) step above, in a shell where
 `source scripts/secrets.sh` has run:
@@ -259,7 +277,7 @@ server by hand, on top of a running RAGFlow backend. These notes were first reco
 
 ## The reference demo agent
 
-`extensions/testing/demo_agent/main.py` is the reference A2A implementation: FastAPI, httpx,
+`agents_memory/testing/demo_agent/main.py` is the reference A2A implementation: FastAPI, httpx,
 pydantic v2 and pyyaml, with the endpoints `/health`, `/chat`, `/a2a/call`, `/a2a/ask`,
 `/a2a/agents`, `/a2a/skills` and `/`. Chat history per session is an in-process dictionary
 (the last 5 turns); the Postgres tables in `sql/init.sql` are created but never written.
@@ -270,7 +288,7 @@ The `Dockerfile` uses `python:3.11-slim`, exposes port 8000 and health-checks `/
 | Script | Purpose |
 |--------|---------|
 | `scripts/start_all.sh` / `stop_all.sh` | start and stop the single-agent path |
-| `scripts/provision_postgres.py` | creates the database, roles and schema on any Postgres 13+ (`am_migrate` DDL role, `am_app` runtime role, `agents_memory` schema); safe to re-run. Run it once per environment, before `python -m extensions.memory.migrate`. It wraps `python -m extensions.memory.provision`, which compose and `scripts/ci/run_memory_gates.sh` also run. Usage: [accounts.md](../usage/accounts.md#provision-the-database) |
+| `scripts/provision_postgres.py` | creates the database, roles and schema on any Postgres 15+ (`am_migrate` DDL role, `am_app` runtime role, `agents_memory` schema); safe to re-run. Run it once per environment, before `python -m agents_memory.memory.migrate`. It wraps `python -m agents_memory.memory.provision`, which compose and `scripts/ci/run_memory_gates.sh` also run. Usage: [accounts.md](../usage/accounts.md#provision-the-database) |
 | `scripts/chat_with_agent.py` | terminal chat with the agent (`AGENTS_MEMORY_API_KEY` bearer); sends each line to `POST /am/v1/agent/messages` |
 | `scripts/interactive_client.py` | REPL that drives the 3 demo agents |
 | `scripts/acceptance/run.sh` | the live acceptance suite, the release oracle — see [Release oracle](#release-oracle-the-live-acceptance-suite) |

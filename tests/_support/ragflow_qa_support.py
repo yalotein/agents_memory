@@ -73,7 +73,9 @@ def disposable_ragflow_qa_target(*, monkeypatch, require_api: bool = False) -> d
             pytest.fail(f"isolated RAGFlow QA postgres {key} does not match the explicit QA DSN")
 
     if "common.settings" in sys.modules:
-        pytest.fail("RAGFlow settings were imported before QA isolation was established; run this suite separately")
+        pytest.fail(
+            "RAGFlow settings were imported before QA isolation was established; run this suite separately"
+        )
     monkeypatch.setenv("RAG_PROJECT_BASE", str(project_base))
 
     result = {"dsn": dsn, "project_base": str(project_base)}

@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from extensions.auth.principal import principal_from_account
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from agents_memory.auth.principal import principal_from_account
+from agents_memory.memory._dsn import APP_DSN_ENV, resolve_dsn
 
 try:
     _APP_URL = resolve_dsn(APP_DSN_ENV)
@@ -24,8 +24,8 @@ requires_db = pytest.mark.skipif(
     ),
 )
 
-app_module = importlib.import_module("extensions.platform.app")
-live_principal = importlib.import_module("extensions.platform.auth.live_principal")
+app_module = importlib.import_module("agents_memory.platform.app")
+live_principal = importlib.import_module("agents_memory.platform.auth.live_principal")
 
 SUB = "sub-m6-orchestrator-e2e"
 ACCESS_TOKEN = "ams_m6-e2e-valid-token"  # a native session token for SUB
@@ -44,8 +44,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(live_principal, "_resolve_session", _session)
     # Drop any cached repo so this client binds to the current DSN.
     monkeypatch.delattr(
-        "extensions.platform.app._memory_repo._repo",
+        "agents_memory.platform.app._memory_repo._repo",
         raising=False,
     )
     return TestClient(app_module.create_app())
-

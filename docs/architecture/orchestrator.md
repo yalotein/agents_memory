@@ -26,12 +26,12 @@ and the [workspace route audit](ragflow-workspace-route-audit.md).
 
 ## The front door: what runs today
 
-The code lives in `extensions/platform/`.
+The code lives in `agents_memory/platform/`.
 
 ### Run it
 
 ```bash
-python -m extensions.platform
+python -m agents_memory.platform
 ```
 
 This starts the app with uvicorn on `127.0.0.1:8009`. `AGENT_PORT` changes the port and
@@ -57,7 +57,7 @@ Every authenticated route uses one resolver, `auth/live_principal.py`. It looks 
 
 | Bearer | What happens |
 |---|---|
-| `sk_am_…` (access key) | The key's sha256 hash is looked up in `agents_memory.api_keys` on every request. For a team key, the owner's team membership is checked live, so a removed member gets 404 at once. |
+| `sk_am_…` (access key) | The key's sha256 hash is looked up in `agents_memory.api_keys` on every request. For a team key, the owner's team membership is checked live, so a removed member gets 404 at once. The key's `last_used_at` is then written, at most once every five minutes for one key. |
 | `ams_…` (session) | The session is checked in Postgres on every request (migration 0014), so a revoked session or a disabled account gets 401 at once. |
 | anything else | 401 `UNAUTHORIZED`, with no database or network call. |
 
@@ -80,14 +80,15 @@ now answer 404; see [Upgrading to 0.3](../usage/upgrading-to-0.3.md).
 |---|---|---|---|
 | `POST /am/v1/auth/session` | none | `{email, password}` | `{access_token (ams_), token_type, expires_at, user_id, email}` |
 | `DELETE /am/v1/auth/session` | session | — | 204; signs out (revokes the presented `ams_` session) |
-| `POST /am/v1/auth/magic-link` | none | `{email}` | 202; the link is mailed only to an active account |
+| `POST /am/v1/auth/magic-link` | none | `{email}` | 202 for any address, sent before the mail; the link is mailed only to an active account, after the answer |
 | `POST /am/v1/auth/magic-link/redeem` | none | `{token}` | a session, same body as sign-in |
 | `POST /am/v1/auth/password` | none | `{token, password}` | 204; redeems an invite or reset link |
-| `POST /am/v1/auth/password-reset` | none | `{email}` | 202; mails a reset link |
+| `POST /am/v1/auth/password-reset` | none | `{email}` | 202 for any address, sent before the mail; a reset link is mailed only to an active account, after the answer |
 | `POST /am/v1/auth/password-reset/confirm` | none | `{token, password}` | a session |
-| `GET /am/v1/me` | Bearer | — | `{user_id, email, auth_method (session\|key), key_kind, pinned_workspace_id}` |
-| `POST /am/v1/keys` | Bearer (personal) | `{label?, host?, workspace_id?}` | mints a plaintext `sk_am_` key, returned once; 10 active keys per user, then **409** `KEY_LIMIT_REACHED` |
-| `GET /am/v1/keys` | Bearer (personal) | `include_revoked?`, `limit`, `cursor` | `{keys: [...], next_cursor}`, metadata only; the plaintext is never stored or returned again |
+| `GET /am/v1/me` | Bearer | — | `{user_id, email, auth_method (session\|key), key_kind, pinned_workspace_id, language}`; `language` is `en`, `zh` or null |
+| `PATCH /am/v1/me` | Bearer (personal) | `{language}` (`en` or `zh`) | `{user_id, language}`; mail to this person uses it first |
+| `POST /am/v1/keys` | `ams_` session | `{label?, host?, workspace_id?, expires_days?, password}` | mints a plaintext `sk_am_` key, returned once; a key gets **403** `SESSION_REQUIRED`; 10 active keys per user, then **409** `KEY_LIMIT_REACHED` |
+| `GET /am/v1/keys` | Bearer (personal) | `include_revoked?`, `limit`, `cursor` | `{keys: [{key_id, label, host, status, created_at, revoked_at, revoked_reason, expires_at, pinned_workspace_id, key_prefix, key_last4, last_used_at}], next_cursor}`, metadata only; the plaintext is never stored or returned again. `key_prefix` and `key_last4` are the key's shape and `last_used_at` when it was last verified. A key minted before migration 0025 never shows a shape, since a shape is written only when a key is minted or rotated; only its `last_used_at` is filled, when the key is next verified (`agents_memory/memory/keymint.py`: `mint_key` writes the shape, `mark_used` the last use) |
 | `DELETE /am/v1/keys/{key_id}`, `POST /am/v1/keys/{key_id}/rotate` | Bearer (personal) | — | revoke, or replace with a new key |
 | `POST /am/v1/agent/messages` | Bearer | `{thread_id, message, workspace_id?, prompt_template_id?}` | `{thread_id, reply, citations, recalled, memory_id, engine, workspace_id, usage, warnings, replayed}` |
 | `GET /health` | none | — | `{"status": "ok", "service": "langchain-agent"}` |
@@ -106,7 +107,7 @@ The app also mounts these route groups; their own docs describe them:
   datasets ([workspaces](../usage/workspaces-and-annotations.md)).
 - `/am/v1/tools` and `/am/v1/tools/{name}`: the memory tools over HTTP.
 - `/am/v1/mcp/`: remote MCP over streamable HTTP.
-- `/am/v1/a2a/peers*`: the Workbench relay to A2A peers ([multi-agent A2A](multi-agent-a2a.md)).
+- `/am/v1/a2a/peers*`: the frozen relay to private-dialect A2A peers ([multi-agent A2A](multi-agent-a2a.md)).
 
 ### Errors
 
@@ -117,7 +118,7 @@ Every route, the Web gateway and the MCP tools answer errors in one shape:
 ```
 
 The code, HTTP status, CLI exit code and English and Chinese text all come from one
-catalog, [`extensions/memory/error_catalog.py`](../../extensions/memory/error_catalog.py)
+catalog, [`agents_memory/memory/error_catalog.py`](../../agents_memory/memory/error_catalog.py)
 (interface contract section 7). `message` follows `Accept-Language`, then the
 `am_ui_language` cookie, then English. `request_id` equals the `X-Request-ID` response
 header. A request that fails validation is a 400 `VALIDATION_ERROR` whose `details.fields`
@@ -126,9 +127,8 @@ names the fields without echoing their values.
 ### Hardening middleware
 
 `create_app()` in `app.py` wires tracing and rate limiting, then always registers the error
-handlers. [`agent-services.md`](agent-services.md) describes all three. The middleware adds
-two unauthenticated internal routes: `GET /_internal/rate_limit_stats` and
-`GET /_internal/trace_info`.
+handlers. [`agent-services.md`](agent-services.md) describes all three. Tracing adds one
+unauthenticated internal route, `GET /_internal/trace_info`; rate limiting adds none.
 
 ### The agent step
 
@@ -211,8 +211,8 @@ agent = create_enhanced_agent(
     settings=Settings(),
     memory=RlsMemory(...),
     ragflow=RagflowMcpClient(...),
-    use_cache=True,      # Phase 3 vector cache
-    use_postgres=True,   # Phase 1 Postgres checkpointer
+    use_cache=True,  # Phase 3 vector cache
+    use_postgres=True,  # Phase 1 Postgres checkpointer
 )
 result = await agent.run_agent_turn(jwt=..., session_id=..., message=..., debug=True)
 print(result["answer"])

@@ -5,8 +5,10 @@ need to understand why a run failed. It explains what the suite checks, how to r
 what it costs, and where it leaves its evidence.
 
 The suite is `scripts/acceptance/run.sh`. It is the release check: every release tag needs
-two consecutive passes of `run.sh --fleet up --require all` with residue 0. (This rule is
-recorded in the [release-rescue plan](../plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md).)
+two consecutive passes of `run.sh --fleet up --require all` with residue 0, within at most
+three release runs of the tagged commit ([the release rule](#the-release-rule)). (The
+two-pass rule is recorded in the
+[release-rescue plan](../plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md).)
 
 ## Terms used on this page
 
@@ -65,7 +67,7 @@ How the runner handles settings and processes:
 | `--only <csv>` | all | scenarios to run (`personas` is always added) |
 | `--dry-run` | off | print the plan (scenarios, which required names are set, worst-case spend) and exit 0 |
 | `--preflight` | off | run the read-only preflight, print `{"ok", "problems"}`, exit 0 or 1 |
-| `--require all` | off | a scenario with a missing required name exits 2 instead of being skipped |
+| `--require all` | off | a missing required name exits 2 before anything runs, instead of skipping the scenario |
 | `--fleet up\|existing\|off` | `off` | `up` starts the A2A test fleet (refused while any `test_*` container exists) and tears it down after; `existing` uses a running fleet; `off` marks `a2a` not configured |
 | `--max-model-calls` | 20 | hard cap: a step reserves its calls first and fails with `budget_exhausted` when the reservation does not fit |
 | `--max-tokens` | 80000 | soft cap: charged from reported usage, or the step's worst case when usage is missing |
@@ -76,19 +78,62 @@ How the runner handles settings and processes:
 The last line on stdout is always the summary:
 
 ```text
-ACCEPTANCE PASS|FAIL run=<id> scenarios=<passed>/<selected> not_configured=<k> checks=<c> model_calls=<u>/<max> tokens=<u>/<max> residue=<r> evidence=.acceptance/<id>
+ACCEPTANCE PASS|FAIL run=<id> scenarios=<passed>/<selected> selected=all|partial not_configured=<k> checks=<c> model_calls=<u>/<max> tokens=<u>/<max> residue=<r>|kept release=none|tag|retry|blocked [attempt=<n>/3] evidence=.acceptance/<id>
 ```
 
+`selected=partial` means `--only` left scenarios out, so the run cannot be a release run.
+`residue=kept` means a scenario of a release run failed and the run kept its data (see
+[Resuming a killed run](#resuming-a-killed-run)). The `release` field is explained in
+[the release rule](#the-release-rule).
+
 If the preflight fails, the runner prints its problems and
-`ACCEPTANCE FAIL preflight problems=<n>` before it writes anything.
+`ACCEPTANCE FAIL preflight problems=<n>` before it writes anything. With `--require all` and
+a missing name it prints `ACCEPTANCE FAIL not_configured=<k> selected=...` and exits 2, also
+before it writes anything. A release run the rule refuses prints
+`ACCEPTANCE REFUSED commit=<sha> release=tag|blocked attempt=<n>/3` and exits 1.
+
+## The release rule
+
+A *release run* is `--require all` with every scenario selected, on a clean working tree
+(`git status --porcelain` empty). Any other run prints `release=none` and does not count.
+
+- Each commit gets at most three release runs. The tag needs two passes in a row.
+- A failed release run may be followed by another only when every failed scenario names a
+  provider fault: a `model profile failed after retry: provider_unavailable` or
+  `... ragflow_unavailable` line that the suite's platform or gateway logged for one of the
+  run's workspaces (`scope=`) while serving one of that scenario's own requests
+  (`request_id=`). The scenario's request ids are the `X-Request-ID` of every answer it got
+  (the gateway sends its own id to the platform, which keeps a well-formed one, so a fault
+  the platform logs while serving a gateway request names the gateway's id), the
+  `request_id` of an error a child printed, the ids `am --verbose` prints for its successes,
+  and the ids of fault lines a CLI, Skill or stdio MCP child logged itself (an in-process tool
+  call gets its own id; the runner keeps each child's stderr as `cli.log`, `skill.log` or
+  `stdio.log`). A fault of another tenant, or of background provisioning
+  (`request_id=-`), does not count, and neither does a fault the one retry absorbed (logged
+  only as `model profile not applied`). The codes are stored as `faults` on the scenario in
+  `evidence.json`.
+- Any other failure blocks the tag for that commit: a failed scenario with no recorded fault,
+  residue, a redaction hit, an exhausted budget, or a release run that never finished (for
+  example one that was killed). Fix the cause in a new commit.
+
+The runs are counted in the QA database, not in the evidence folder: the table
+`am_acceptance.release_runs` (commit, run id, outcome, start time) in the database of
+`AGENTS_MEMORY_MIGRATE_DSN`, which the runner creates on first use. A fresh `--evidence-dir` or
+a deleted `.acceptance/` does not reset the count. Right after the preflight the runner
+checks the count and records the new run as `incomplete` under one Postgres advisory lock,
+so two release runs started together cannot both pass the check; the second one sees the
+first as unfinished and is refused. After a run, `release=tag` means the commit has its two
+passes, `release=retry` that another run may still bring them, and `release=blocked` that it
+cannot. A fourth run, or any run after `tag` or `blocked`, is refused after the preflight and
+before any scenario, and leaves no run directory.
 
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | every selected scenario passed or is not configured (without `--require all`), residue 0, no redaction hit, budget not exceeded |
-| 1 | a failed or `not_built` scenario, residue above 0, a redaction hit, an exceeded budget, or a failed preflight |
-| 2 | `--require all` and at least one scenario is missing a required name |
+| 1 | a failed or `not_built` scenario, residue above 0, a redaction hit, an exceeded budget, a failed preflight, or a release run [the release rule](#the-release-rule) refuses |
+| 2 | `--require all` and at least one scenario is missing a required name (nothing runs) |
 
 ## Preflight
 
@@ -163,7 +208,8 @@ suite absorbs one such fault per step, and no more:
   `WORKSPACE_PREPARING` (an upload's error or a listing's warning), it is retried once.
 
 A search whose query embedding fails still fails its check. A run that hits two faults in
-one step fails. If that happens, run again; the release needs two consecutive passes. The
+one step fails. A release run may then be repeated only under
+[the release rule](#the-release-rule). The
 [release 0.3.0 record](../changelogs/2026-11-20-release-0.3.0.md#release-exit-2026-11-21)
 shows how this was measured.
 
@@ -179,6 +225,11 @@ Each run writes a directory `.acceptance/<run_id>/` (mode 0700, git-ignored) and
   this run are accepted.
 - `platform-<port>.log`, `gateway-<port>.log` (0600): the output of the processes the run
   started.
+- `cleaned`, once `cleanup --resume` has left the run with zero residue.
+
+`evidence.json` also says whether the run `kept` its data. Residue includes
+`ragflow_indexes_left`: the retired tenants' `ragflow_<user id>` indexes Elasticsearch still
+holds. It is counted only when `AM_ACCEPT_ES_URL` is set (0 otherwise).
 
 After writing evidence, the runner scans `evidence.json` and every `*.log` for leaked
 secrets. It looks for key, token, bearer, JWT, session (`ams_`) and link-token (`amt_`)
@@ -193,7 +244,12 @@ It prints `redaction ok`, or the kinds of secret it found and exits 1.
 
 ## Resuming a killed run
 
-The registry is written before every create, so you can clean up after a run that was
+A release run in which a scenario failed skips cleanup on purpose: its personas, tenants,
+datasets and Elasticsearch indexes stay so you can inspect them (for example query the chunk a
+`0 citations` check missed). It prints the command below on stderr (with `--evidence-dir`
+when the run used another one); run it when you are done. Any other run cleans up as usual.
+
+The registry is written before every create, so you can also clean up after a run that was
 killed:
 
 ```bash
@@ -207,7 +263,19 @@ killed:
    start time differs now belongs to another process, so it is left alone.
 2. It retires the run's RAGFlow tenants and reports the count as `tenants_retired`.
 3. It sweeps everything the registry lists (`swept`), then reports what is left
-   (`residue`).
+   (`residue`). At zero residue it writes `cleaned` into the run directory.
+
+To see which runs still hold data, list them:
+
+```bash
+.venv/bin/python -m scripts.acceptance.cleanup --list-kept   # {"kept": [run ids]}
+```
+
+It lists every run under `--evidence-dir` that kept its data (`kept` in `evidence.json`),
+whose cleanup left residue (a non-zero `residue` count), or never finished (no
+`evidence.json`), unless `--resume` has cleaned it. A run whose runner is still alive (the
+registry records the runner's pid and start time) is in progress: it is not listed, and
+`--resume` refuses it with `{"error": "the run is still in progress"}`.
 
 ## Which `secrets.env` names enable each scenario
 
