@@ -1,6 +1,7 @@
 # 2026-11-22 · Three-layer rescue: agents_memory rows
 
-Branch `rescue/2026-11-21-memory-hardening` (off `main` 5677bdf1), not pushed. The plan,
+Branch `rescue/2026-11-21-memory-hardening` (off `main` 5677bdf1), pushed on 2026-11-28: [pull request #16](https://github.com/yalotein/agents_memory/pull/16),
+not merged. The plan,
 findings and rulings live in agents_debate's records (its branch
 `review/2026-11-21-three-layer-review`: `docs/review/2026-11-21-three-layer-review/` and
 `docs/plans/2026-11-21-three-layer-rescue/`). agents_memory is the memory layer and the identity provider of
@@ -340,7 +341,8 @@ frozen relay (`frozen-a2a-relay`). Resolved: `replay-after-purge-may-recreate-in
 3. Three decisions, each on its issue file: the breaker's scope, the retention window's reach, and the tags
    already in the event log of notes forgotten before the clear.
 
-The branch is still not pushed. The records step ran neither the gate nor a browser; the checks it ran for this
+The branch was not pushed when this section was written; it was pushed later on 2026-11-28, and its pull request
+(#16, against `main`) is open, not merged (the subsection after this one). The records step ran neither the gate nor a browser; the checks it ran for this
 entry are at the end of this section.
 
 Checks run for this entry (on the tree of this commit): `GATE_AD_ROOT=none .venv/bin/python -m pytest -q
@@ -348,6 +350,24 @@ Checks run for this entry (on the tree of this commit): `GATE_AD_ROOT=none .venv
 60 passed; the redaction scan's patterns by hand over the eight files this entry changed or added, no hit; the 45
 commit-shaped tokens of their added lines, each a commit on one of the two review branches; their 370 relative
 links, each resolving. The gate itself was not run.
+
+### Pushed and on review (2026-11-28, after the final records)
+
+The branch was pushed on 2026-11-28, at 11:44 by the host's clock, 80 commits over `main`, and is on review in
+[pull request #16](https://github.com/yalotein/agents_memory/pull/16), with agents_debate's
+[pull request #3](https://github.com/yalotein/agents_debate/pull/3); neither is merged, and nothing was tagged or released. The pre-push hook was not
+installed on the machine that pushed, so no gate ran at the push: the gate's result is the clean-environment run
+above, and the commits after it changed documents only. Before the push, every blob of this branch was read with a
+scanner for credential-shaped strings against everything the remote holds outside it: fourteen values, each already
+held by the remote. This commit also corrects the sentences that said the branch was not pushed: the handoff's first
+paragraph, the plans board (its list and its table), this entry's opening and its final-records section, and the plan
+file's status and its next action.
+
+Checks for this commit: in this checkout, with `GATE_AD_ROOT=none`,
+`.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_docs_truth.py tests/test_docs_cli_examples.py
+tests/test_repository_layout.py` printed `60 passed`; `.venv/bin/python scripts/security/scan_secrets.py --tracked
+--fail-on-defaults` printed `OK: no known insecure default secrets found.`; and every relative link of the four changed
+documents resolves. No gate ran for this commit: it changed documents only.
 
 ## Upgrade notes
 

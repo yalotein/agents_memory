@@ -4,7 +4,7 @@
 |---|---|
 | **Date started** | 2026-11-21 |
 | **Owner** | dev worker (agents_debate's coordinator ran the rows); the owner's items are on agents_debate's tracker and in [the issue index](../issues/README.md) |
-| **Status** | `In progress`: every row of this half is done on `rescue/2026-11-21-memory-hardening` (`4a980994`), with the final review's fixes and its remainder; the full gate passed every step on `917fe882`, and the fast gate passed every step on `4a980994` in a clean environment (2026-11-28); the image step has no run on the last commit, for want of the owner's Docker engine; the branch is not pushed |
+| **Status** | `In progress`: every row of this half is done on `rescue/2026-11-21-memory-hardening` (`4a980994`), with the final review's fixes and its remainder; the full gate passed every step on `917fe882`, and the fast gate passed every step on `4a980994` in a clean environment (2026-11-28); the image step has no run on the last commit, for want of the owner's Docker engine; the branch was pushed on 2026-11-28 and is on review in pull request #16 against `main`, not merged |
 | **Related** | [the rescue changelog](../changelogs/2026-11-22-three-layer-rescue.md), [the issue index](../issues/README.md); agents_debate's plan, design and findings register (its branch `review/2026-11-21-three-layer-review`) |
 
 ## Goal
@@ -70,5 +70,6 @@ The records commits between the rows (`9b9c5c77`, `1386a090`, `c2316e6c`, `2052e
 2. The browser suite with the owner's live stack
    (`AM_UI_E2E=1 .venv/bin/python -m pytest -m e2e tests/ui`).
 3. The owner's decisions (the retention window, the breaker's scope, the event log's tags).
-4. The pull request, with agents_debate's, once the owner's login has let the live proof's ninth
-   clause and the live read canary run (agents_debate's I-068 and its tracker).
+4. The review of pull request #16, with agents_debate's #3 (both open since 2026-11-28, neither merged). The
+   live proof's ninth clause and the live read canary (agents_debate's I-068 and its tracker) still wait on the
+   owner's login.
