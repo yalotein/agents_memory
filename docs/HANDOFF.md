@@ -29,6 +29,19 @@ migration 0026 (`claim_provenance.source_label`, `3ef13fb6`) and the depth bound
 (`agents_memory/memory/json_body.py`, `75abe092`); the coordinator's full gate on `917fe882` passed every
 step (unit 1266 passed, memory-gates 12, platform-db 1283, e2e 14, restore 26 migrations, ad-contract 11
 passed, coverage 90%, js 8 passed, image PASS).
+Then the review's remainder (2026-11-28): `4a319deb` traced on a real Postgres that a replay under the key of a
+purged finding, ruled-out line or provenance row writes nothing, and three Postgres tests pin why
+(`agents_memory/memory/test_replay_after_purge.py`; agents_debate's NEW-689 is not a defect of the product, and
+its issue is resolved), with its records (`4c41b4b7`); `1c74a5bf` makes the provenance test pin the quote's INSERT
+too (REM-3); `4a980994` keeps the parity test from failing by chance on a random request id (NEW-698). No product
+source changed after `917fe882`. In a clean environment the fast gate passed every step on `4a980994` on
+2026-11-28 (unit 1266 passed, memory-gates 1218 passed and the rehearsal 12, platform-db 1283, e2e 14 passed with
+the four browser suites among its 32 skips, restore 26 migrations, ad-contract 11 passed, coverage 90%, js 8
+passed); its image step does not run in `--fast`, and could not be run: Docker Desktop's engine does not answer
+on the host that ran the gate
+([the record](changelogs/2026-11-22-three-layer-rescue.md#final-records-2026-11-28)). The final records of the
+rescue, with the goal's seven conditions and every owner item with its command, are in agents_debate
+(`docs/changelogs/2026-11-28-rescue-final-state.md` on `review/2026-11-21-three-layer-review`).
 agents_debate reads and writes memory only through this platform's HTTP front door; its contract
 test runs in this gate (step `ad-contract`, from `GATE_AD_ROOT`) whenever an agents_debate
 checkout with a `.venv` and a container runtime are present; without them the result is
@@ -105,15 +118,28 @@ one release (owner decision 23), with no 0.2.3 or 0.3.0-rc tags. Record:
 
 ## Next
 
+**What the owner still provides for the three-layer rescue, in order:** Docker Desktop's engine restarted, then
+the full gate from this checkout without `--fast`
+(`GATE_AD_ROOT=<agents_debate checkout> GATE_PG_PORT=<a free port> bash scripts/gate_local.sh`; `image` must
+print PASS); the live stack up (the gateway and the platform, with RAGFlow for the viewer module), then
+`AM_UI_E2E=1 .venv/bin/python -m pytest -m e2e tests/ui`, its counts and date recorded in the rescue changelog;
+and three decisions, on the breaker's scope, the retention window's reach and the tags of notes forgotten before
+the clear. The debater's login that agents_debate's live proof and its read canary wait on is the owner's too
+(its row I-068).
+
 Open issues ([index](issues/README.md)):
 
+- [`platform-image-not-built-on-the-final-tree`](issues/2026-11-28-platform-image-not-built-on-the-final-tree.md)
+  (low, the owner's Docker engine): the gate's image step has no run on `4a980994`, the branch's last commit; no
+  product source changed since the last image that passed (`917fe882`); one run of the full gate closes it.
 - [`acceptance-provider-latency`](issues/2026-11-21-acceptance-provider-latency.md) (low): the
   product retry is done (R5); acceptance still fails on slow embedding-provider calls from the dev
   host (3 of 5 runs in 0.3.1), so a stable provider route remains. It also records an unexplained
   `assistant.llm.retrieval` miss to inspect next time.
 - [`workbench-browser-suite-never-run`](issues/2026-11-27-workbench-browser-suite-never-run.md) (medium): the
   four `tests/ui` modules skip without `AM_UI_E2E=1`, and no record shows them run against the restyle and
-  the later pages; one run on the final tree with the live stack closes it.
+  the later pages; one run on the final tree with the live stack closes it. Dated 2026-11-28: the fast gate on
+  `4a980994` in a clean environment skipped the four suites too; the run waits on the owner's live stack.
 - [`retention-window-skips-investigations`](issues/2026-11-27-retention-window-skips-investigations.md) (medium):
   a team's retention window does not reach a published debate; whether it should is the owner's decision.
 - [`notes-forgotten-before-the-clear`](issues/2026-11-27-notes-forgotten-before-the-clear.md) (low): a one-off

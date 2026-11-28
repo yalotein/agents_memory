@@ -253,6 +253,102 @@ tests of the purge guard and the investigations repo on a throwaway Postgres (90
 `GATE_AD_ROOT=none bash scripts/gate_local.sh --fast --no-db` on `4a319deb` (`result: PASS`).
 The full gate is the coordinator's, after these records.
 
+## Final records (2026-11-28)
+
+The final records of the three-layer rescue were written on 2026-11-28 in both repositories; agents_debate's
+are its `docs/changelogs/2026-11-28-rescue-final-state.md` on `review/2026-11-21-three-layer-review`, with the
+goal's seven conditions, one by one, and every owner item with its command. This section completes the one above
+for the two commits of the remainder it did not name, records the gate as a clean environment ran it on the
+branch's last commit, and says what the owner still provides for this half. "By the commit's account" marks a
+check the records step did not run and did not see in a log.
+
+The two commits after `4c41b4b7`, tests only:
+
+- **`1c74a5bf`** (REM-3; agents_debate's NEW-694). `agents_memory/memory/test_replay_after_purge.py` pinned the
+  INSERTs of `claim_provenance`, `sources`, `findings` and `ruled_out` that a replay under the key of a purged
+  record must not reach, and not the quote's `INSERT INTO agents_memory.claim_content`
+  (`record_claim_provenance`), which has no conflict clause. By the commit's account, moved above
+  `if not created:` in a working tree it wrote a new `claim_content` row under the purged team on a replay past the
+  gate, and the file still passed (3 passed on a real Postgres). The provenance test now fails on it two ways: no
+  statement the replay ran starts with `INSERT INTO agents_memory.claim_content`, and `claim_content` is counted in
+  `TABLES`, which `_nothing_written` reads. Either alone fails with the INSERT moved. The file passes again (3
+  passed, against a throwaway Postgres provisioned and migrated as the gate's `setup_db` does); the product file
+  was restored byte for byte; `gate_local.sh --fast --no-db` PASS.
+- **`4a980994`** (NEW-698). `test_validation_error_is_one_envelope_on_http_and_mcp`
+  (`tests/test_surface_parity.py`) proved that a rejected argument value is never echoed by searching the whole
+  HTTP body for it. The body also carries `error.request_id`, a random UUID (`agents_memory/platform/error_handlers.py:141`),
+  which can hold `abc` or `999`. In the clean-environment gate of 2026-11-28 the id held `abc` (`...-8abc-1ed6...`)
+  and the first parameter set failed on `assert 'abc' not in r.text` although nothing was echoed. The assertion now
+  searches every key and value of the body apart from `error.request_id` (`_without_request_id`, line 148; the
+  assertion at line 174). By the commit's account: a request id pinned to hold both values fails the test as it was
+  (2 failed) and passes the fixed one (3 passed); a message that echoes the value fails the fixed test in all three
+  parameter sets; the file 11 passed; `gate_local.sh --fast --no-db` PASS; no other test has the weakness. The
+  commit's message puts the chance at about one run in seventy; agents_debate's register row holds that count and
+  two others beside it.
+
+Gate: a clean environment ran `bash scripts/gate_local.sh --fast` on `4a980994` (dirty=no) on 2026-11-28. Every
+step PASS, result PASS. The coordinator's summary, without the lines of the e2e step's skips, which are counted
+below, and without its last line (the folder of the step logs):
+
+```
+== gate_local summary ==
+commit: 4a980994cb8be1725c86b94aae6409f00285ff5a dirty=no
+mode: fast
+ruff: PASS
+lock: PASS
+secrets: PASS
+collect: PASS
+unit: PASS 1266 passed, 1271 skipped, 49 deselected, 7 warnings in 77.43s (0:01:17)
+memory-gates: PASS 12 passed in 5.44s
+platform-db: PASS 1283 passed, 19 skipped, 49 deselected in 189.46s (0:03:09)
+e2e: PASS 14 passed, 32 skipped, 2540 deselected in 4.37s
+restore: PASS restore drill: PASS 26 migrations, restored dump equals the source, PUBLIC cannot connect
+ad-contract: PASS 11 passed in 10.97s (agents_debate 2f3303130b4e dirty=no)
+coverage: PASS TOTAL 10377 996 90%
+js: PASS 8 passed in 7.38s
+image: SKIP --fast
+result: PASS
+```
+
+- **`image` was not run**, and could not be: `--fast` skips it, and Docker Desktop's engine does not answer on the
+  host that ran the gate (the owner's containers run under it, so it was not restarted). The step's last run is the
+  full gate on `917fe882` (image PASS, above), and `git diff --name-only 917fe882..4a980994` names documents and two
+  test files alone. The issue
+  [`platform-image-not-built-on-the-final-tree`](../issues/2026-11-28-platform-image-not-built-on-the-final-tree.md)
+  holds it.
+- **The e2e step's 32 skips**, counted in the step's log: one test for the A2A fleet's keys unset, the four
+  `tests/ui` browser suites ([`workbench-browser-suite-never-run`](../issues/2026-11-27-workbench-browser-suite-never-run.md),
+  skipped again) and 27 disposable-RAGFlow QA opt-ins, four of them also naming the QA DSN.
+- **`memory-gates`** is the rehearsal's line in the summary (12 passed); the memory gates themselves, which run
+  `agents_memory/memory` against the gate's Postgres (`scripts/ci/run_memory_gates.sh:61`), passed 1218, the three
+  tests of `test_replay_after_purge.py` among what its `collect` step lists.
+
+Open issues of this half after these records: `platform-image-not-built-on-the-final-tree` (the owner's Docker
+engine), `workbench-browser-suite-never-run` (the owner's live stack), `breaker-ignores-dead-index-and-model`,
+`retention-window-skips-investigations` and `notes-forgotten-before-the-clear` (the owner's decisions), and the
+frozen relay (`frozen-a2a-relay`). Resolved: `replay-after-purge-may-recreate-investigation-rows`.
+
+**What the owner still provides for this half:**
+
+1. Docker Desktop's engine restarted, then the full gate from this checkout:
+   `GATE_AD_ROOT=<agents_debate checkout> GATE_PG_PORT=<a free port> bash scripts/gate_local.sh` (without
+   `--fast`; `image` must print PASS).
+2. The live stack up (the gateway and the platform, with RAGFlow for the viewer module), then
+   `AM_UI_E2E=1 .venv/bin/python -m pytest -m e2e tests/ui`; its counts and its date go into this changelog. With
+   the search service up, agents_debate's recall case of its row I-086 (a published debate recalled by the index),
+   which is not written yet, runs against this platform.
+3. Three decisions, each on its issue file: the breaker's scope, the retention window's reach, and the tags
+   already in the event log of notes forgotten before the clear.
+
+The branch is still not pushed. The records step ran neither the gate nor a browser; the checks it ran for this
+entry are at the end of this section.
+
+Checks run for this entry (on the tree of this commit): `GATE_AD_ROOT=none .venv/bin/python -m pytest -q
+-p no:cacheprovider tests/test_docs_truth.py tests/test_docs_cli_examples.py tests/test_repository_layout.py`,
+60 passed; the redaction scan's patterns by hand over the eight files this entry changed or added, no hit; the 45
+commit-shaped tokens of their added lines, each a commit on one of the two review branches; their 370 relative
+links, each resolving. The gate itself was not run.
+
 ## Upgrade notes
 
 - Import `agents_memory.*` (for example `python -m agents_memory.memory.migrate`); the

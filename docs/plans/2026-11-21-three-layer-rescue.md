@@ -4,7 +4,7 @@
 |---|---|
 | **Date started** | 2026-11-21 |
 | **Owner** | dev worker (agents_debate's coordinator ran the rows); the owner's items are on agents_debate's tracker and in [the issue index](../issues/README.md) |
-| **Status** | `In progress`: every row of this half is done on `rescue/2026-11-21-memory-hardening` (`917fe882`), full gate PASS on it; the branch is not pushed |
+| **Status** | `In progress`: every row of this half is done on `rescue/2026-11-21-memory-hardening` (`4a980994`), with the final review's fixes and its remainder; the full gate passed every step on `917fe882`, and the fast gate passed every step on `4a980994` in a clean environment (2026-11-28); the image step has no run on the last commit, for want of the owner's Docker engine; the branch is not pushed |
 | **Related** | [the rescue changelog](../changelogs/2026-11-22-three-layer-rescue.md), [the issue index](../issues/README.md); agents_debate's plan, design and findings register (its branch `review/2026-11-21-three-layer-review`) |
 
 ## Goal
@@ -34,12 +34,16 @@ Commits on `rescue/2026-11-21-memory-hardening`; what each did is in
 | 2026-11-22 | The remainder of rows 10.3 and 10.6 (closes agents_debate's `NEW-069` and `NEW-070`) | `e305c85b`, `4e6b8ccd` | PASS on `4e6b8ccd` (the changelog's Evidence) |
 | 2026-11-25 and 2026-11-26 | Wave K: K.M1 a still-open line as its summary with the `gap` code, K.M2 the invite emails, K.M3 a key's shape and its last use (migration 0025) | `a9c1f205`..`e6a06df8` (the rows and two review fixes) | PASS on `e6a06df8` (the handoff) |
 | 2026-11-27 | The fixes of the final whole-system review: the front door's body limit, breaker, liveness route and trace id; the store's forget, purge-replay and index-race guards; migration 0026 (a citation keeps its own label); 400 on every body the parser cannot take and the 64-level depth bound; the document tool pages | `670e4911`..`917fe882` | PASS on `917fe882`, every step ([the record](../changelogs/2026-11-22-three-layer-rescue.md#final-whole-system-review-2026-11-27)) |
+| 2026-11-28 | The remainder of the final review: NEW-689 traced on a real Postgres, with three Postgres tests (the issue resolved); the provenance test pins the quote's INSERT too (REM-3); the parity test no longer fails by chance on a random request id (NEW-698). No product code changed | `4a319deb`..`4a980994` (`4c41b4b7` among them is the records commit) | fast `scripts/gate_local.sh` PASS on `4a980994` in a clean environment, every step, `image` not run ([the record](../changelogs/2026-11-22-three-layer-rescue.md#final-records-2026-11-28)) |
 
 The records commits between the rows (`9b9c5c77`, `1386a090`, `c2316e6c`, `2052ee83`,
 `012e7722`, and the one that added this file) hold the changelog and the handoff of their day.
 
 ## Open issues of this half
 
+- [`platform-image-not-built-on-the-final-tree`](../issues/2026-11-28-platform-image-not-built-on-the-final-tree.md)
+  (low; the owner's Docker engine): the gate's image step has no run on `4a980994`, the branch's last commit; the
+  owner restarts Docker Desktop, then runs the gate without `--fast`.
 - [`workbench-browser-suite-never-run`](../issues/2026-11-27-workbench-browser-suite-never-run.md)
   (medium): the browser suite skipped by every gate run on this branch; one run with the live
   stack closes it.
@@ -59,9 +63,12 @@ The records commits between the rows (`9b9c5c77`, `1386a090`, `c2316e6c`, `2052e
 
 ## Next action
 
-1. The clean-environment full gate on `917fe882` (the coordinator's; its run of 2026-11-27 was
-   on its own host).
-2. The browser suite with the live stack (the first issue above).
+1. The owner restarts Docker Desktop, then runs the full gate from this checkout, without `--fast`
+   (`GATE_AD_ROOT=<agents_debate checkout> GATE_PG_PORT=<a free port> bash scripts/gate_local.sh`):
+   the fast gate passed on `4a980994` in a clean environment on 2026-11-28, and its image step is
+   the one without a run (the first issue above).
+2. The browser suite with the owner's live stack
+   (`AM_UI_E2E=1 .venv/bin/python -m pytest -m e2e tests/ui`).
 3. The owner's decisions (the retention window, the breaker's scope, the event log's tags).
 4. The pull request, with agents_debate's, once the owner's login has let the live proof's ninth
    clause and the live read canary run (agents_debate's I-068 and its tracker).

@@ -3,6 +3,11 @@
 Status: open, medium. Recorded 2026-11-27 by the final whole-system review of the three-layer
 rescue (finding CRITIC-3 of its first round; agents_debate's register row NEW-582).
 
+Dated 2026-11-28: a clean environment ran the gate in `--fast` mode on `4a980994`, the branch's
+last commit, and its e2e step skipped the four suites again (14 passed, 32 skipped). The run
+still waits on the owner's live stack, whose keys are the owner's; agents_debate's board holds it
+as its row I-090. The command below is unchanged.
+
 ## What is wrong
 
 The browser suite, four modules under `tests/ui` (`test_workbench_team.py`,
